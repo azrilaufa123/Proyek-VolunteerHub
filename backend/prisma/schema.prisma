@@ -1,0 +1,132 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  RELAWAN
+  KOORDINATOR
+}
+
+enum EventStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum RegistrationStatus {
+  PENDING
+  ADMINISTRATIVE_PASSED
+  ADMINISTRATIVE_FAILED
+  INTERVIEW
+  ACCEPTED
+  REJECTED
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           Int            @id @default(autoincrement())
+  name         String
+  email        String         @unique
+  phone        String
+  password     String
+  skills       String?
+  role         UserRole       @default(RELAWAN)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  registrations Registration[]
+  createdEvents Event[]       @relation("EventCoordinator")
+}
+
+model Event {
+  id          Int            @id @default(autoincrement())
+  title       String
+  description String
+  location    String?
+  eventDate   DateTime?
+  quota       Int
+  status      EventStatus    @default(DRAFT)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  coordinatorId Int
+  coordinator   User         @relation("EventCoordinator", fields: [coordinatorId], references: [id])
+  registrations Registration[]
+}
+
+model Registration {
+  id              Int                @id @default(autoincrement())
+  division        String?
+  motivation      String?
+  adminNotes      String?
+  adminReviewedAt DateTime?
+  status          RegistrationStatus @default(PENDING)
+  appliedAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  volunteerId Int
+  eventId     Int
+  volunteer   User               @relation(fields: [volunteerId], references: [id])
+  event       Event              @relation(fields: [eventId], references: [id])
+
+  interviewSchedule InterviewSchedule?
+
+  @@unique([volunteerId, eventId])
+}
+
+model InterviewSchedule {
+  id              Int             @id @default(autoincrement())
+  scheduledAt     DateTime
+  endTime         String?
+  method          String          @default("Tatap Muka")
+  location        String?
+  meetingLink     String?
+  interviewerName String?
+  notes           String?
+  status          InterviewStatus @default(SCHEDULED)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  registrationId Int          @unique
+  registration   Registration @relation(fields: [registrationId], references: [id])
+
+  assessment InterviewAssessment?
+}
+
+model InterviewAssessment {
+  id                 Int      @id @default(autoincrement())
+  motivationScore    Int?
+  communicationScore Int?
+  teamworkScore      Int?
+  commitmentScore    Int?
+  fitScore           Int?
+  score              Float?
+  comments           String?
+  recommendation     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  interviewScheduleId Int               @unique
+  interviewSchedule   InterviewSchedule @relation(fields: [interviewScheduleId], references: [id])
+}
+
+model SelectionAnnouncement {
+  id             Int      @id @default(autoincrement())
+  title          String
+  content        String
+  published      Boolean  @default(false)
+  publishedAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
