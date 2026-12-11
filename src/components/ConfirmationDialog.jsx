@@ -1,42 +1,64 @@
 // components/ConfirmationDialog.jsx
-import { Modal, Button } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody } from 'flowbite-react';
 import { AlertTriangle } from 'lucide-react';
 
 export default function ConfirmationDialog({
   show,
+  isOpen,
   onClose,
   onConfirm,
   title = 'Konfirmasi',
   message,
   confirmLabel = 'Ya, Lanjutkan',
+  confirmText,
   cancelLabel = 'Batal',
+  cancelText,
   dangerous = false,
+  disabled = false,
 }) {
+  const visible = Boolean(show ?? isOpen);
+
   return (
-    <Modal show={show} onClose={onClose} size="md" popup>
-      <Modal.Header />
-      <Modal.Body>
+    <Modal show={visible} onClose={disabled ? undefined : onClose} size="md" popup>
+      <ModalHeader className="border-b-0" />
+      <ModalBody>
         <div className="text-center">
-          <div className={`mx-auto mb-4 flex items-center justify-center w-14 h-14 rounded-full ${dangerous ? 'bg-red-100' : 'bg-amber-100'}`}>
-            <AlertTriangle size={28} className={dangerous ? 'text-red-600' : 'text-amber-600'} />
+          <div
+            className={`mx-auto mb-4 flex items-center justify-center w-14 h-14 rounded-full border ${
+              dangerous
+                ? 'bg-rose-50 border-rose-200 text-rose-600'
+                : 'bg-amber-50 border-amber-200 text-amber-600'
+            }`}
+          >
+            <AlertTriangle size={28} />
           </div>
-          <h3 className="mb-2 text-lg font-bold text-gray-900">{title}</h3>
-          <p className="text-sm text-gray-500 mb-6">{message}</p>
+          <h3 className="mb-2 text-lg font-extrabold text-gray-900">{title}</h3>
+          <p className="text-sm text-gray-600 mb-6 leading-relaxed">{message}</p>
           <div className="flex justify-center gap-3">
-            <Button color="gray" onClick={onClose}>
-              {cancelLabel}
-            </Button>
             <button
-              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
-                dangerous ? 'bg-red-600 hover:bg-red-700 text-white' : 'btn-primary'
-              }`}
-              onClick={() => { onConfirm(); onClose(); }}
+              type="button"
+              disabled={disabled}
+              onClick={onClose}
+              className="btn-secondary text-sm py-2 px-4 disabled:opacity-60"
             >
-              {confirmLabel}
+              {cancelText || cancelLabel}
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={`text-sm py-2 px-4 disabled:opacity-60 ${
+                dangerous ? 'btn-danger' : 'btn-primary'
+              }`}
+              onClick={async () => {
+                if (onConfirm) await onConfirm();
+                if (onClose) onClose();
+              }}
+            >
+              {confirmText || confirmLabel}
             </button>
           </div>
         </div>
-      </Modal.Body>
+      </ModalBody>
     </Modal>
   );
 }

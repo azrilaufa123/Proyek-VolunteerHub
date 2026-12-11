@@ -20,7 +20,7 @@ export function validateUrl(url) {
 }
 
 export function validatePassword(password) {
-  return password && password.length >= 6;
+  return typeof password === 'string' && password.length >= 8;
 }
 
 export function validateRequired(value) {
@@ -46,7 +46,7 @@ export function validateRegisterForm(data) {
   if (!validateRequired(data.password)) {
     errors.password = 'Password wajib diisi.';
   } else if (!validatePassword(data.password)) {
-    errors.password = 'Password minimal 6 karakter.';
+    errors.password = 'Password minimal 8 karakter.';
   }
   if (!validateRequired(data.konfirmasiPassword)) {
     errors.konfirmasiPassword = 'Konfirmasi password wajib diisi.';

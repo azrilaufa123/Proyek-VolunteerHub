@@ -6,6 +6,8 @@ const cors = require('cors');
 const { PrismaClient } = require('@prisma/client');
 const authRoutes = require('./routes/auth');
 const coordinatorRoutes = require('./routes/coordinator');
+const eventRoutes = require('./routes/events');
+const volunteerRoutes = require('./routes/volunteer');
 
 const app = express();
 const prisma = new PrismaClient();
@@ -19,6 +21,8 @@ app.use(cors({
 app.use(express.json());
 
 app.use('/api/auth', authRoutes);
+app.use('/api/events', eventRoutes);
+app.use('/api/volunteer', volunteerRoutes);
 app.use('/api/coordinator', coordinatorRoutes);
 
 app.get('/', (req, res) => {

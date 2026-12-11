@@ -1,19 +1,34 @@
 // pages/LandingPage.jsx
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Users, CheckCircle, ArrowRight, Music, Sparkles, Award } from 'lucide-react';
+import { Calendar, ArrowRight, Sparkles } from 'lucide-react';
 import EventCard from '../components/EventCard';
-import { useVolunteerData } from '../context/VolunteerDataContext';
 import { useAuth } from '../context/AuthContext';
+import { getPublicEventsRequest } from '../utils/api';
 
 export default function LandingPage() {
-  const { events, statistik } = useVolunteerData();
   const { currentUser } = useAuth();
+  const [featuredEvents, setFeaturedEvents] = useState([]);
+  const [stats, setStats] = useState({
+    totalKegiatan: 0,
+    totalRelawan: 0,
+    kegiatanSelesai: 0,
+  });
 
-  const allEvents = events();
-  const stats = statistik();
-
-  // Ambil 3-6 kegiatan unggulan yang berstatus Dibuka atau relevan
-  const featuredEvents = allEvents.slice(0, 6);
+  useEffect(() => {
+    let active = true;
+    getPublicEventsRequest({ sort: 'terbaru' }).then((res) => {
+      if (!active) return;
+      if (res.ok && res.data) {
+        const list = Array.isArray(res.data.events) ? res.data.events : [];
+        setFeaturedEvents(list.slice(0, 6));
+        if (res.data.stats) setStats(res.data.stats);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="space-y-16 lg:space-y-24">
@@ -28,7 +43,7 @@ export default function LandingPage() {
                 <span>Platform Relawan Kampus & Acara Musik Terpercaya</span>
               </div>
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-gray-950 tracking-tight leading-[1.15]">
-                Jadi Bagian dari Momen yang <span className="text-amber-500 underline decoration-amber-300 decoration-wavy decoration-2">Tak Terlupakan</span>
+                Jadi Bagian dari Momen yang <span className="text-amber-500">Tak Terlupakan</span>
               </h1>
               <p className="text-base sm:text-lg text-gray-700 leading-relaxed max-w-2xl font-normal">
                 Temukan kesempatan menjadi volunteer di konser, festival, dan berbagai kegiatan kampus. Kembangkan kemampuanmu, tambah pengalaman, dan ciptakan kenangan bersama tim yang inspiratif.

@@ -1,6 +1,6 @@
 // pages/coordinator/AdminPenilaianWawancara.jsx
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Modal } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
   Award, CheckCircle2, AlertCircle, Edit, X, Star,
   ShieldAlert, Check, Clock, RotateCcw
@@ -420,15 +420,15 @@ export default function AdminPenilaianWawancara({ embedded = false, onUpdated })
         onClose={() => !submitting && setEvalModal({ ...evalModal, isOpen: false })}
         size="2xl"
       >
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <Award size={18} className="text-amber-500" />
             <span className="font-bold text-gray-900">
               Rubrik Penilaian Wawancara Kepanitiaan UK-PSM
             </span>
           </div>
-        </Modal.Header>
-        <Modal.Body>
+        </ModalHeader>
+        <ModalBody>
           {evalModal.reg && (
             <div className="space-y-5">
               {modalError && (
@@ -558,8 +558,8 @@ export default function AdminPenilaianWawancara({ embedded = false, onUpdated })
               </div>
             </div>
           )}
-        </Modal.Body>
-        <Modal.Footer>
+        </ModalBody>
+        <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
           <div className="flex items-center justify-between w-full">
             <button
               type="button"
@@ -579,7 +579,7 @@ export default function AdminPenilaianWawancara({ embedded = false, onUpdated })
               <span>{submitting ? 'Menyimpan...' : 'Simpan Penilaian Wawancara'}</span>
             </button>
           </div>
-        </Modal.Footer>
+        </ModalFooter>
       </Modal>
     </div>
   );

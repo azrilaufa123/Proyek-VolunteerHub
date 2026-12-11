@@ -1,6 +1,6 @@
 // pages/coordinator/ManageEvents.jsx
 import { useState, useEffect, useCallback } from 'react';
-import { Modal, Button } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
   CalendarDays, Plus, Edit, Trash2, Eye, CheckCircle2, AlertCircle, MapPin, Users, Calendar, User
 } from 'lucide-react';
@@ -206,6 +206,7 @@ export default function ManageEvents() {
           </p>
         </div>
         <button
+          type="button"
           onClick={handleOpenCreate}
           className="btn-primary inline-flex items-center gap-2 self-start sm:self-auto"
         >
@@ -231,6 +232,7 @@ export default function ManageEvents() {
             <span>{notification.message}</span>
           </div>
           <button
+            type="button"
             onClick={() => setNotification(null)}
             className="text-xs text-gray-500 hover:text-gray-800 font-semibold"
           >
@@ -317,30 +319,33 @@ export default function ManageEvents() {
                         <StatusBadge status={evt.status} />
                       </td>
                       <td className="table-td text-center whitespace-nowrap">
-                        <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50 text-[11px]">
+                        <div className="inline-flex rounded-xl border border-gray-200 p-1 bg-white text-[11px] shadow-xs">
                           {evt.status === 'DRAFT' && (
                             <button
+                              type="button"
                               onClick={() => handleQuickStatusChange(evt.id, 'OPEN')}
                               disabled={isUpdating}
-                              className="px-2 py-1 font-semibold text-green-700 hover:bg-green-100 rounded disabled:opacity-50"
+                              className="px-2.5 py-1 font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors disabled:opacity-50"
                             >
                               Buka Rekrutmen
                             </button>
                           )}
                           {evt.status === 'OPEN' && (
                             <button
+                              type="button"
                               onClick={() => handleQuickStatusChange(evt.id, 'CLOSED')}
                               disabled={isUpdating}
-                              className="px-2 py-1 font-semibold text-orange-700 hover:bg-orange-100 rounded disabled:opacity-50"
+                              className="px-2.5 py-1 font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors disabled:opacity-50"
                             >
                               Tutup Rekrutmen
                             </button>
                           )}
                           {evt.status === 'CLOSED' && (
                             <button
+                              type="button"
                               onClick={() => handleQuickStatusChange(evt.id, 'OPEN')}
                               disabled={isUpdating}
-                              className="px-2 py-1 font-semibold text-green-700 hover:bg-green-100 rounded disabled:opacity-50"
+                              className="px-2.5 py-1 font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors disabled:opacity-50"
                             >
                               Buka Lagi
                             </button>
@@ -350,25 +355,28 @@ export default function ManageEvents() {
                       <td className="table-td text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
                             onClick={() => handleOpenDetail(evt.id)}
-                            className="p-1.5 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
+                            className="p-2 text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors"
                             title="Lihat Detail"
                           >
-                            <Eye size={16} />
+                            <Eye size={15} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleOpenEdit(evt)}
-                            className="p-1.5 text-gray-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg"
+                            className="p-2 text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors"
                             title="Edit Data"
                           >
-                            <Edit size={16} />
+                            <Edit size={15} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => setDeletingEventId(evt.id)}
-                            className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                            className="p-2 text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
                             title="Hapus Kegiatan"
                           >
-                            <Trash2 size={16} />
+                            <Trash2 size={15} />
                           </button>
                         </div>
                       </td>
@@ -390,7 +398,7 @@ export default function ManageEvents() {
                 : 'Belum ada program kerja tersimpan di database. Buat program kerja pertama Anda.'
             }
             action={
-              <button onClick={handleOpenCreate} className="btn-primary text-xs">
+              <button type="button" onClick={handleOpenCreate} className="btn-primary text-xs">
                 Buat Kegiatan Baru
               </button>
             }
@@ -410,10 +418,10 @@ export default function ManageEvents() {
 
       {/* Modal Detail Program Kerja */}
       <Modal show={detailModalOpen} onClose={() => setDetailModalOpen(false)} size="xl">
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <span className="font-bold text-gray-900">Detail Program Kerja</span>
-        </Modal.Header>
-        <Modal.Body>
+        </ModalHeader>
+        <ModalBody>
           {loadingDetail ? (
             <div className="py-10 text-center text-sm text-gray-500">
               Memuat detail program kerja...
@@ -478,12 +486,16 @@ export default function ManageEvents() {
               </div>
             </div>
           ) : null}
-        </Modal.Body>
-        <Modal.Footer className="flex justify-end">
-          <Button color="gray" onClick={() => setDetailModalOpen(false)}>
+        </ModalBody>
+        <ModalFooter className="flex justify-end bg-gray-50/70 border-t border-gray-200">
+          <button
+            type="button"
+            onClick={() => setDetailModalOpen(false)}
+            className="btn-secondary text-xs py-2 px-4"
+          >
             Tutup
-          </Button>
-        </Modal.Footer>
+          </button>
+        </ModalFooter>
       </Modal>
 
       {/* Dialog Konfirmasi Hapus */}

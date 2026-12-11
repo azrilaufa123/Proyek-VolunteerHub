@@ -1,6 +1,6 @@
 // pages/coordinator/AdminSeleksiAdministrasi.jsx
 import { useState, useEffect, useCallback } from 'react';
-import { Modal } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
   FileCheck2, Check, X, Eye, User, Mail, Phone, Clock,
   CheckCircle2, XCircle, AlertCircle, RotateCcw
@@ -214,7 +214,11 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
             )}
             <span className="font-semibold">{notification.message}</span>
           </div>
-          <button onClick={() => setNotification(null)} className="text-gray-400 hover:text-gray-600">
+          <button
+            type="button"
+            onClick={() => setNotification(null)}
+            className="text-gray-400 hover:text-gray-600"
+          >
             <X size={16} />
           </button>
         </div>
@@ -354,10 +358,10 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
                           <button
                             type="button"
                             onClick={() => handleOpenDetail(reg)}
-                            className="p-2 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                            className="p-2 text-slate-700 bg-slate-100 hover:bg-amber-100 hover:text-amber-900 border border-slate-200 rounded-lg transition-colors"
                             title="Lihat Detail Profil & Berkas"
                           >
-                            <Eye size={16} />
+                            <Eye size={15} />
                           </button>
 
                           <button
@@ -366,9 +370,9 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
                             onClick={() => openDecision(reg, 'PENDING')}
                             className={`px-2.5 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1 transition-all ${
                               isPending
-                                ? 'bg-amber-100 text-amber-900 cursor-default'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-default'
                                 : editable
-                                  ? 'bg-amber-50 hover:bg-amber-200 text-amber-900 border border-amber-200'
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
                                   : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                             }`}
                             title={
@@ -387,7 +391,7 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
                             onClick={() => openDecision(reg, 'ADMINISTRATIVE_PASSED')}
                             className={`px-2.5 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1 transition-all ${
                               isLolosAdm
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                                 : editable
                                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
                                   : 'bg-gray-100 text-gray-400 cursor-not-allowed'
@@ -408,7 +412,7 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
                             onClick={() => openDecision(reg, 'ADMINISTRATIVE_FAILED')}
                             className={`px-2.5 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1 transition-all ${
                               isTidakLolosAdm
-                                ? 'bg-rose-100 text-rose-800'
+                                ? 'bg-rose-100 text-rose-900 border border-rose-300'
                                 : editable
                                   ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'
                                   : 'bg-gray-100 text-gray-400 cursor-not-allowed'
@@ -435,17 +439,19 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
 
       {/* Modal Detail Pendaftar */}
       <Modal show={Boolean(detailReg)} onClose={() => setDetailReg(null)} size="lg">
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <User size={18} className="text-amber-500" />
             <span className="font-bold text-gray-900">Detail Profil & Berkas Pendaftar</span>
           </div>
-        </Modal.Header>
-        <Modal.Body>
-          {loadingDetail && !detailReg ? (
-            <div className="py-8 text-center text-xs text-gray-500">Memuat detail pendaftar...</div>
-          ) : (
-            detailReg && (
+        </ModalHeader>
+        <ModalBody>
+          {loadingDetail && (
+            <p className="text-[11px] text-amber-700 font-medium mb-3">
+              Memperbarui detail terbaru dari database...
+            </p>
+          )}
+          {detailReg && (
               <div className="space-y-5">
                 {/* Status Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-gray-50 rounded-xl border border-gray-100">
@@ -552,12 +558,11 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
                   )}
                 </div>
               </div>
-            )
-          )}
-        </Modal.Body>
-        <Modal.Footer>
+            )}
+        </ModalBody>
+        <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            <button onClick={() => setDetailReg(null)} className="btn-secondary text-xs">
+            <button type="button" onClick={() => setDetailReg(null)} className="btn-secondary text-xs">
               Tutup
             </button>
             {detailReg && isAdminEditable(detailReg) && (
@@ -603,7 +608,7 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
               </div>
             )}
           </div>
-        </Modal.Footer>
+        </ModalFooter>
       </Modal>
 
       {/* Modal Konfirmasi Keputusan Administrasi */}
@@ -612,7 +617,7 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
         onClose={() => !submitting && setDecisionModal({ ...decisionModal, isOpen: false })}
         size="md"
       >
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <div className="flex items-center gap-2">
             {decisionModal.targetStatus === 'ADMINISTRATIVE_PASSED' ? (
               <CheckCircle2 size={18} className="text-emerald-600" />
@@ -625,8 +630,8 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
               Konfirmasi {STATUS_META[decisionModal.targetStatus]?.shortLabel}
             </span>
           </div>
-        </Modal.Header>
-        <Modal.Body>
+        </ModalHeader>
+        <ModalBody>
           <div className="space-y-4">
             <p className="text-sm text-gray-600">
               Apakah Anda yakin ingin menetapkan pendaftar{' '}
@@ -696,8 +701,8 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
               />
             </div>
           </div>
-        </Modal.Body>
-        <Modal.Footer>
+        </ModalBody>
+        <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
           <div className="flex items-center justify-end gap-2 w-full">
             <button
               type="button"
@@ -722,7 +727,7 @@ export default function AdminSeleksiAdministrasi({ embedded = false, onStatusUpd
               {submitting ? 'Menyimpan...' : 'Simpan Keputusan'}
             </button>
           </div>
-        </Modal.Footer>
+        </ModalFooter>
       </Modal>
     </div>
   );

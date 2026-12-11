@@ -1,6 +1,6 @@
 // pages/coordinator/EventFormModal.jsx
 import { useState, useEffect } from 'react';
-import { Modal, Button } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import { AlertCircle } from 'lucide-react';
 import { validateEventForm } from '../../utils/validators';
 import { formatDateInput } from '../../utils/dateHelpers';
@@ -76,20 +76,20 @@ export default function EventFormModal({
 
   return (
     <Modal show={show} onClose={submitting ? undefined : onClose} size="2xl">
-      <Modal.Header>
+      <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
         <span className="font-bold text-gray-900">
           {initialData ? 'Edit Program Kerja' : 'Buat Program Kerja Baru'}
         </span>
-      </Modal.Header>
-      <Modal.Body className="max-h-[75vh] overflow-y-auto">
-        {serverError && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{serverError}</span>
-          </div>
-        )}
+      </ModalHeader>
+      <form onSubmit={handleSubmit}>
+        <ModalBody className="max-h-[75vh] overflow-y-auto space-y-4">
+          {serverError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{serverError}</span>
+            </div>
+          )}
 
-        <form id="event-form" onSubmit={handleSubmit} className="space-y-4">
           {/* Nama Program Kerja */}
           <div>
             <label className="form-label" htmlFor="title">
@@ -194,25 +194,29 @@ export default function EventFormModal({
               {errors.eventDate && <p className="form-error">{errors.eventDate}</p>}
             </div>
           </div>
-        </form>
-      </Modal.Body>
-      <Modal.Footer className="flex justify-end gap-3">
-        <Button color="gray" onClick={onClose} disabled={submitting}>
-          Batal
-        </Button>
-        <button
-          type="submit"
-          form="event-form"
-          disabled={submitting}
-          className="btn-primary text-sm disabled:opacity-60"
-        >
-          {submitting
-            ? 'Menyimpan...'
-            : initialData
-              ? 'Simpan Perubahan'
-              : 'Buat Kegiatan'}
-        </button>
-      </Modal.Footer>
+        </ModalBody>
+        <ModalFooter className="flex justify-end gap-3 bg-gray-50/70 border-t border-gray-200">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="btn-secondary text-sm py-2 px-4 disabled:opacity-60"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary text-sm py-2 px-5 disabled:opacity-60"
+          >
+            {submitting
+              ? 'Menyimpan...'
+              : initialData
+                ? 'Simpan Perubahan'
+                : 'Buat Kegiatan'}
+          </button>
+        </ModalFooter>
+      </form>
     </Modal>
   );
 }

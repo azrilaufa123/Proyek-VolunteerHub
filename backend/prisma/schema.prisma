@@ -66,14 +66,18 @@ model Event {
 }
 
 model Registration {
-  id              Int                @id @default(autoincrement())
-  division        String?
-  motivation      String?
-  adminNotes      String?
-  adminReviewedAt DateTime?
-  status          RegistrationStatus @default(PENDING)
-  appliedAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  id                      Int                @id @default(autoincrement())
+  division                String?
+  motivation              String?
+  adminNotes              String?
+  adminReviewedAt         DateTime?
+  finalNotes              String?
+  finalDecidedAt          DateTime?
+  announcementPublished   Boolean            @default(false)
+  announcementPublishedAt DateTime?
+  status                  RegistrationStatus @default(PENDING)
+  appliedAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
 
   volunteerId Int
   eventId     Int

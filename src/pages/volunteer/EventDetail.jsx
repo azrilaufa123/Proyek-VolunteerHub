@@ -1,22 +1,32 @@
 // pages/volunteer/EventDetail.jsx
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Calendar, MapPin, Users, Clock, ArrowLeft, CheckCircle2, AlertCircle, FileText,
-  ListChecks, ShieldAlert, Sparkles, Send, Music2, Check
+  ListChecks, Send, Music2
 } from 'lucide-react';
 import StatusBadge from '../../components/StatusBadge';
 import ConfirmationDialog from '../../components/ConfirmationDialog';
-import { useVolunteerData } from '../../context/VolunteerDataContext';
 import { useAuth, normalizeRole } from '../../context/AuthContext';
-import { formatDate, formatDateTime, formatSisaHari, isPendaftaranTerbuka } from '../../utils/dateHelpers';
+import { formatDate } from '../../utils/dateHelpers';
 import { DIVISI_UK_PSM } from '../../data/seedData';
+import {
+  getPublicEventDetailRequest,
+  getVolunteerRegistrationsRequest,
+  createVolunteerRegistrationRequest,
+} from '../../utils/api';
+
+const FALLBACK_POSTER =
+  'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&q=80';
 
 export default function EventDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { getEventById, getUserEventRegistration, daftarKegiatan, getRegistrationsByEvent } = useVolunteerData();
-  const { currentUser } = useAuth();
+  const { currentUser, logout } = useAuth();
+
+  const [event, setEvent] = useState(null);
+  const [userRegistration, setUserRegistration] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const [selectedRole, setSelectedRole] = useState('Acara');
   const [alasan, setAlasan] = useState('');
@@ -24,13 +34,54 @@ export default function EventDetail() {
   const [feedback, setFeedback] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const event = getEventById(id);
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const evtRes = await getPublicEventDetailRequest(id);
+
+    if (!evtRes.ok || !evtRes.data) {
+      setEvent(null);
+      setLoading(false);
+      return;
+    }
+
+    setEvent(evtRes.data);
+
+    if (currentUser && normalizeRole(currentUser.role) === 'RELAWAN') {
+      const regRes = await getVolunteerRegistrationsRequest();
+      if (regRes.status === 401 || regRes.status === 403) {
+        logout();
+        return;
+      }
+      if (regRes.ok && Array.isArray(regRes.data)) {
+        const found = regRes.data.find((r) => String(r.eventId) === String(evtRes.data.id));
+        setUserRegistration(found || null);
+      }
+    } else {
+      setUserRegistration(null);
+    }
+
+    setLoading(false);
+  }, [id, currentUser, logout]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto py-16 text-center text-sm text-gray-500">
+        Memuat detail program kerja dari database...
+      </div>
+    );
+  }
 
   if (!event) {
     return (
       <div className="max-w-3xl mx-auto py-16 text-center space-y-4">
         <h2 className="text-2xl font-bold text-gray-800">Program Kerja Tidak Ditemukan</h2>
-        <p className="text-sm text-gray-500">Program kerja yang Anda cari mungkin telah dihapus atau tidak terdaftar.</p>
+        <p className="text-sm text-gray-500">
+          Program kerja yang Anda cari mungkin telah dihapus, masih berstatus draft, atau tidak terdaftar.
+        </p>
         <Link to="/kegiatan" className="btn-primary inline-flex items-center gap-2">
           <ArrowLeft size={16} />
           <span>Kembali ke Cari Kegiatan</span>
@@ -39,14 +90,10 @@ export default function EventDetail() {
     );
   }
 
-  const acceptedCount = getRegistrationsByEvent(event.id).filter(
-    (r) => r.status === 'Diterima' || r.statusSeleksi === 'Lolos Seleksi Akhir' || r.partisipasiSelesai
-  ).length;
-  const isRegistrationOpen = isPendaftaranTerbuka(event);
-  const userRegistration = currentUser ? getUserEventRegistration(currentUser.id, event.id) : null;
-  const sisaHari = event.batasAkhirPendaftaran ? formatSisaHari(event.batasAkhirPendaftaran) : '';
-
-  const roleOptions = event.divisiTersedia && event.divisiTersedia.length > 0 ? event.divisiTersedia : DIVISI_UK_PSM;
+  const acceptedCount = event.acceptedRegistrations ?? 0;
+  const isQuotaFull = acceptedCount >= event.quota;
+  const isRegistrationOpen = event.status === 'OPEN' && !isQuotaFull;
+  const roleOptions = DIVISI_UK_PSM;
 
   function handleDaftarClick() {
     setFeedback(null);
@@ -74,20 +121,34 @@ export default function EventDetail() {
     setShowConfirm(true);
   }
 
-  function handleConfirmDaftar() {
+  async function handleConfirmDaftar() {
     setSubmitting(true);
-    const res = daftarKegiatan(currentUser.id, event.id, selectedRole, alasan);
+    const res = await createVolunteerRegistrationRequest({
+      eventId: event.id,
+      division: selectedRole,
+      motivation: alasan.trim(),
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      setSubmitting(false);
+      logout();
+      return;
+    }
+
     setSubmitting(false);
 
-    if (res.success) {
+    if (res.ok && res.data) {
+      setUserRegistration(res.data);
+      setAlasan('');
       setFeedback({
         type: 'success',
-        message: 'Pendaftaranmu berhasil dikirim. Pengajuan Anda telah masuk ke tahap Seleksi Administrasi panitia UK-PSM.',
+        message:
+          'Pendaftaranmu berhasil dikirim ke database. Pengajuan Anda telah masuk ke tahap Seleksi Administrasi panitia UK-PSM.',
       });
     } else {
       setFeedback({
         type: 'error',
-        message: res.message,
+        message: res.message || 'Gagal mengirim pendaftaran.',
       });
     }
   }
@@ -97,6 +158,7 @@ export default function EventDetail() {
       {/* Tombol Kembali */}
       <div>
         <button
+          type="button"
           onClick={() => navigate(-1)}
           className="inline-flex items-center gap-2 text-xs font-bold text-gray-600 hover:text-amber-800 transition-colors"
         >
@@ -109,20 +171,19 @@ export default function EventDetail() {
       <div className="card p-0 overflow-hidden border border-gray-100">
         <div className="relative h-64 sm:h-96 w-full bg-gray-900">
           <img
-            src={event.poster}
-            alt={event.nama}
+            src={event.poster || FALLBACK_POSTER}
+            alt={event.title}
             className="w-full h-full object-cover opacity-85"
             onError={(e) => {
-              e.currentTarget.src =
-                'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&q=80';
+              e.currentTarget.src = FALLBACK_POSTER;
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-gray-950 via-gray-950/40 to-transparent" />
 
-          {/* Status Badge & Kategori */}
+          {/* Status Badge */}
           <div className="absolute top-4 left-4 flex flex-wrap gap-2">
             <span className="px-3 py-1 bg-amber-400 text-gray-950 font-black text-xs rounded-full shadow-md">
-              {event.kategori}
+              UK-PSM
             </span>
             <StatusBadge status={event.status} />
           </div>
@@ -130,23 +191,23 @@ export default function EventDetail() {
           {/* Info Utama di atas Gambar */}
           <div className="absolute bottom-6 left-6 right-6 text-white space-y-2">
             <p className="text-xs font-semibold text-amber-300 tracking-wider uppercase">
-              {event.organisasi || 'Unit Kegiatan Paduan Suara dan Musik (UK-PSM)'}
+              {event.organization || 'Unit Kegiatan Paduan Suara dan Musik (UK-PSM)'}
             </p>
             <h1 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
-              {event.nama}
+              {event.title}
             </h1>
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-gray-200 pt-1">
               <span className="flex items-center gap-1.5 font-medium">
                 <Calendar size={15} className="text-amber-400" />
-                {formatDate(event.tanggalMulai)}
+                {formatDate(event.eventDate)}
               </span>
               <span className="flex items-center gap-1.5 font-medium">
                 <MapPin size={15} className="text-amber-400" />
-                {event.lokasi}
+                {event.location}
               </span>
               <span className="flex items-center gap-1.5 font-medium">
                 <Users size={15} className="text-amber-400" />
-                Kuota Terisi: {acceptedCount}/{event.kuota}
+                Kuota Terisi: {acceptedCount}/{event.quota}
               </span>
             </div>
           </div>
@@ -157,40 +218,36 @@ export default function EventDetail() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Kolom Kiri: Detail Program Kerja */}
         <div className="lg:col-span-8 space-y-6">
-          {/* Deskripsi */}
           <div className="card space-y-3">
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Music2 size={18} className="text-amber-500" />
               <span>Tentang Program Kerja</span>
             </h2>
             <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-              {event.deskripsi}
+              {event.description}
             </p>
           </div>
 
-          {/* Tugas Volunteer */}
           <div className="card space-y-3">
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <ListChecks size={18} className="text-amber-500" />
               <span>Tugas & Tanggung Jawab Volunteer</span>
             </h2>
             <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-              {event.tugasVolunteer || 'Membantu persiapan teknis, alur acara, logistik, dan koordinasi lapangan.'}
+              Membantu persiapan teknis, alur acara, logistik, dan koordinasi lapangan bersama panitia UK-PSM.
             </p>
           </div>
 
-          {/* Persyaratan */}
           <div className="card space-y-3">
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <FileText size={18} className="text-amber-500" />
               <span>Persyaratan Pendaftaran</span>
             </h2>
             <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-              {event.persyaratan || 'Mahasiswa aktif universitas, bersedia berkomitmen penuh, dan siap bekerja dalam tim.'}
+              Mahasiswa aktif universitas, bersedia berkomitmen penuh, dan siap bekerja dalam tim kepanitiaan.
             </p>
           </div>
 
-          {/* Divisi yang Dibuka */}
           <div className="card space-y-3">
             <h2 className="text-lg font-bold text-gray-900">Divisi yang Dibuka</h2>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -216,21 +273,19 @@ export default function EventDetail() {
               </p>
             </div>
 
-            {/* Status Batas Akhir */}
             <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                 <Clock size={14} />
-                <span>Batas Akhir Rekrutmen:</span>
+                <span>Jadwal Pelaksanaan:</span>
               </div>
               <p className="text-xs font-semibold text-gray-800">
-                {formatDate(event.batasAkhirPendaftaran)}
+                {formatDate(event.eventDate)}
               </p>
-              {sisaHari && (
-                <p className="text-[11px] font-bold text-amber-700">{sisaHari}</p>
-              )}
+              <p className="text-[11px] font-bold text-amber-700">
+                Koordinator: {event.coordinatorName || 'Panitia UK-PSM'}
+              </p>
             </div>
 
-            {/* Feedback Message */}
             {feedback && (
               <div
                 className={`p-3.5 rounded-xl flex items-start gap-2 text-xs leading-relaxed ${
@@ -248,7 +303,6 @@ export default function EventDetail() {
               </div>
             )}
 
-            {/* Sudah Terdaftar */}
             {userRegistration ? (
               <div className="space-y-3 pt-2">
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
@@ -257,10 +311,10 @@ export default function EventDetail() {
                     <span>Anda Telah Terdaftar</span>
                   </div>
                   <p className="text-xs text-gray-600">
-                    Posisi: <strong>{userRegistration.divisi || userRegistration.peranVolunteer}</strong>
+                    Divisi: <strong>{userRegistration.division || 'Umum'}</strong>
                   </p>
                   <div>
-                    <StatusBadge status={userRegistration.statusSeleksi || userRegistration.status} />
+                    <StatusBadge status={userRegistration.statusLabel} />
                   </div>
                 </div>
 
@@ -279,6 +333,7 @@ export default function EventDetail() {
                     value={selectedRole}
                     onChange={(e) => setSelectedRole(e.target.value)}
                     className="w-full form-input text-xs"
+                    disabled={submitting}
                   >
                     {roleOptions.map((role) => (
                       <option key={role} value={role}>
@@ -296,6 +351,7 @@ export default function EventDetail() {
                     onChange={(e) => setAlasan(e.target.value)}
                     placeholder="Ceritakan motivasi atau pengalaman organisasi/kepanitiaan Anda..."
                     className="w-full form-input text-xs"
+                    disabled={submitting}
                   />
                 </div>
 
@@ -321,15 +377,15 @@ export default function EventDetail() {
         </div>
       </div>
 
-      {/* Confirmation Dialog */}
       <ConfirmationDialog
-        isOpen={showConfirm}
-        onClose={() => setShowConfirm(false)}
+        show={showConfirm}
+        onClose={() => !submitting && setShowConfirm(false)}
         onConfirm={handleConfirmDaftar}
         title="Konfirmasi Pendaftaran Volunteer UK-PSM"
-        message={`Apakah Anda yakin ingin mendaftar ke program kerja "${event.nama}" pada divisi "${selectedRole}"? Formulir pendaftaran Anda akan langsung ditinjau oleh panitia UK-PSM.`}
-        confirmText="Ya, Kirim Pendaftaran"
-        cancelText="Periksa Kembali"
+        message={`Apakah Anda yakin ingin mendaftar ke program kerja "${event.title}" pada divisi "${selectedRole}"? Formulir pendaftaran Anda akan langsung tersimpan dan ditinjau oleh panitia UK-PSM.`}
+        confirmLabel={submitting ? 'Mengirim...' : 'Ya, Kirim Pendaftaran'}
+        cancelLabel="Periksa Kembali"
+        disabled={submitting}
       />
     </div>
   );

@@ -1,40 +1,45 @@
 // pages/coordinator/AdminPengumumanHasil.jsx
-import { useState, useMemo } from 'react';
-import { Modal } from 'flowbite-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
-  Megaphone, Search, CheckCircle2, AlertCircle, Eye, Check, X,
-  Globe, Lock, Star, User, Calendar, Award, RotateCcw, AlertTriangle
+  Megaphone, CheckCircle2, AlertCircle, Check, X,
+  Globe, Lock, Star, Award, RotateCcw
 } from 'lucide-react';
 import StatusBadge from '../../components/StatusBadge';
 import EmptyState from '../../components/EmptyState';
 import SearchBar from '../../components/SearchBar';
-import { useVolunteerData } from '../../context/VolunteerDataContext';
+import { useAuth } from '../../context/AuthContext';
 import { formatDate } from '../../utils/dateHelpers';
+import {
+  getCoordinatorAnnouncementsRequest,
+  saveRegistrationFinalDecisionRequest,
+  publishCoordinatorAnnouncementsRequest,
+} from '../../utils/api';
 
-export default function AdminPengumumanHasil({ embedded = false }) {
-  const {
-    registrations,
-    events,
-    users,
-    tetapkanKeputusanAkhir,
-    publikasikanPengumuman,
-    batalkanPublikasiPengumuman,
-    getEventById,
-  } = useVolunteerData();
+export default function AdminPengumumanHasil({ embedded = false, onUpdated }) {
+  const { logout } = useAuth();
 
-  const allRegistrations = registrations();
-  const allEvents = events();
-  const allUsers = users();
+  const [items, setItems] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [counts, setCounts] = useState({
+    totalEvaluated: 0,
+    pendingDecision: 0,
+    decided: 0,
+    published: 0,
+    pendingPublish: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   const [search, setSearch] = useState('');
   const [filterEventId, setFilterEventId] = useState('Semua');
-  const [filterPublikasi, setFilterPublikasi] = useState('Semua'); // 'Semua' | 'Diumumkan' | 'Belum Diumumkan'
+  const [filterPublikasi, setFilterPublikasi] = useState('Semua');
 
   // Modal Penetapan Keputusan Akhir
   const [decisionModal, setDecisionModal] = useState({
     isOpen: false,
     reg: null,
-    keputusan: 'Lolos Seleksi Akhir',
+    decision: 'ACCEPTED',
     catatan: '',
   });
 
@@ -48,74 +53,85 @@ export default function AdminPengumumanHasil({ embedded = false }) {
 
   const [notification, setNotification] = useState(null);
 
-  // Kandidat yang telah dinilai wawancara
-  const evaluatedCandidates = useMemo(() => {
-    return allRegistrations
-      .filter((reg) => {
-        // Harus memiliki penilaian wawancara
-        if (!reg.penilaianWawancara) return false;
+  const fetchAnnouncements = useCallback(async () => {
+    setLoading(true);
+    const res = await getCoordinatorAnnouncementsRequest({
+      search,
+      eventId: filterEventId,
+      published: filterPublikasi,
+    });
 
-        const applicant = allUsers.find((u) => u.id === reg.userId);
-        const name = applicant ? applicant.nama.toLowerCase() : '';
-        const email = applicant ? applicant.email.toLowerCase() : '';
-        const query = search.toLowerCase();
+    if (res.status === 401 || res.status === 403) {
+      setLoading(false);
+      logout();
+      return;
+    }
 
-        const matchSearch =
-          name.includes(query) ||
-          email.includes(query) ||
-          (reg.divisi && reg.divisi.toLowerCase().includes(query));
-        const matchEvent = filterEventId === 'Semua' || reg.eventId === filterEventId;
-
-        let matchPub = true;
-        const isPub = Boolean(reg.pengumuman?.dipublikasikan);
-        if (filterPublikasi === 'Diumumkan') matchPub = isPub;
-        else if (filterPublikasi === 'Belum Diumumkan') matchPub = !isPub;
-
-        return matchSearch && matchEvent && matchPub;
-      })
-      .sort((a, b) => {
-        // Yang belum punya keputusan atau belum diumumkan diutamakan
-        if (!a.keputusanAkhir && b.keputusanAkhir) return -1;
-        if (a.keputusanAkhir && !b.keputusanAkhir) return 1;
-        return new Date(b.tanggalDaftar) - new Date(a.tanggalDaftar);
+    if (res.ok && res.data) {
+      setItems(Array.isArray(res.data.items) ? res.data.items : []);
+      setEvents(Array.isArray(res.data.events) ? res.data.events : []);
+      if (res.data.counts) {
+        setCounts(res.data.counts);
+      }
+    } else {
+      setItems([]);
+      setNotification({
+        type: 'error',
+        message: res.message || 'Gagal memuat data pengumuman hasil seleksi dari database.',
       });
-  }, [allRegistrations, allUsers, search, filterEventId, filterPublikasi]);
+    }
+    setLoading(false);
+  }, [search, filterEventId, filterPublikasi, logout]);
 
-  // Kandidat per event yang siap dipublikasikan (sudah punya keputusan akhir tapi belum publish)
-  const pendingPublishCount = useMemo(() => {
-    return allRegistrations.filter(
-      (r) => r.keputusanAkhir && (!r.pengumuman || !r.pengumuman.dipublikasikan)
-    ).length;
-  }, [allRegistrations]);
+  useEffect(() => {
+    fetchAnnouncements();
+  }, [fetchAnnouncements]);
 
-  function openDecisionModal(reg, keputusan) {
+  function openDecisionModal(reg, decision) {
+    const existingNote = reg.finalNotes || '';
+    const defaultNote =
+      decision === 'ACCEPTED'
+        ? `Selamat! Anda dinyatakan lolos sebagai volunteer panitia divisi ${reg.division || 'Acara'} kepanitiaan UK-PSM. Rapat perdana dan pengarahan teknis akan disampaikan panitia.`
+        : 'Terima kasih atas antusiasme dan partisipasi Anda dalam seluruh rangkaian seleksi volunteer UK-PSM. Tetap semangat berkarya di kesempatan berikutnya!';
+
     setDecisionModal({
       isOpen: true,
       reg,
-      keputusan,
-      catatan:
-        keputusan === 'Lolos Seleksi Akhir'
-          ? `Selamat! Anda dinyatakan lolos sebagai volunteer panitia divisi ${reg.divisi || 'Acara'} kepanitiaan UK-PSM. Rapat perdana dan pengarahan teknis akan disampaikan panitia.`
-          : 'Terima kasih atas antusiasme dan partisipasi Anda dalam seluruh rangkaian seleksi volunteer UK-PSM. Tetap semangat berkarya di kesempatan berikutnya!',
+      decision,
+      catatan: reg.status === decision && existingNote ? existingNote : defaultNote,
     });
   }
 
-  function handleSaveDecision() {
+  async function handleSaveDecision() {
     if (!decisionModal.reg) return;
+    setSubmitting(true);
 
-    const res = tetapkanKeputusanAkhir(
-      decisionModal.reg.id,
-      decisionModal.keputusan,
-      decisionModal.catatan
-    );
+    const res = await saveRegistrationFinalDecisionRequest(decisionModal.reg.id, {
+      decision: decisionModal.decision,
+      finalNotes: decisionModal.catatan,
+    });
 
-    if (res.success) {
-      const user = allUsers.find((u) => u.id === decisionModal.reg.userId);
+    if (res.status === 401 || res.status === 403) {
+      setSubmitting(false);
+      logout();
+      return;
+    }
+
+    setSubmitting(false);
+
+    if (res.ok) {
+      const candidateName = decisionModal.reg.volunteer?.name || 'kandidat';
+      const label =
+        decisionModal.decision === 'ACCEPTED'
+          ? 'Lolos Seleksi Akhir'
+          : 'Tidak Lolos Seleksi Akhir';
       setNotification({
         type: 'success',
-        message: `Keputusan akhir untuk ${user?.nama || 'kandidat'} (${decisionModal.keputusan}) berhasil disimpan. Status hasil saat ini tersimpan aman dan BELUM DITAMPILKAN ke relawan sampai Anda memublikasikannya.`,
+        message: `Keputusan akhir untuk ${candidateName} (${label}) berhasil disimpan ke database.`,
       });
-      setDecisionModal({ isOpen: false, reg: null, keputusan: 'Lolos Seleksi Akhir', catatan: '' });
+      setDecisionModal({ isOpen: false, reg: null, decision: 'ACCEPTED', catatan: '' });
+      await fetchAnnouncements();
+      if (typeof onUpdated === 'function') onUpdated();
     } else {
       setNotification({
         type: 'error',
@@ -124,16 +140,34 @@ export default function AdminPengumumanHasil({ embedded = false }) {
     }
   }
 
-  function handlePublish() {
-    if (!publishModal.eventId) return;
+  async function handlePublish() {
+    if (!publishModal.eventId && (!publishModal.regIds || publishModal.regIds.length === 0)) {
+      return;
+    }
 
-    const res = publikasikanPengumuman(publishModal.eventId, publishModal.regIds);
-    if (res.success) {
+    setSubmitting(true);
+    const payload = publishModal.regIds
+      ? { registrationIds: publishModal.regIds, published: true }
+      : { eventId: Number(publishModal.eventId), published: true };
+
+    const res = await publishCoordinatorAnnouncementsRequest(payload);
+
+    if (res.status === 401 || res.status === 403) {
+      setSubmitting(false);
+      logout();
+      return;
+    }
+
+    setSubmitting(false);
+    setPublishModal({ isOpen: false, eventId: null, regIds: null, targetName: '' });
+
+    if (res.ok) {
       setNotification({
         type: 'success',
-        message: `Pengumuman hasil seleksi untuk ${publishModal.targetName} resmi DIPUBLIKASIKAN! Relawan yang bersangkutan kini dapat melihat hasil kelulusan di dashboard akun mereka.`,
+        message: `Pengumuman hasil seleksi untuk ${publishModal.targetName} resmi DIPUBLIKASIKAN dan tersimpan di database.`,
       });
-      setPublishModal({ isOpen: false, eventId: null, regIds: null, targetName: '' });
+      await fetchAnnouncements();
+      if (typeof onUpdated === 'function') onUpdated();
     } else {
       setNotification({
         type: 'error',
@@ -142,15 +176,37 @@ export default function AdminPengumumanHasil({ embedded = false }) {
     }
   }
 
-  function handleUnpublish(reg) {
-    const res = batalkanPublikasiPengumuman(reg.eventId, [reg.id]);
-    if (res.success) {
+  async function handleUnpublish(reg) {
+    setSubmitting(true);
+    const res = await publishCoordinatorAnnouncementsRequest({
+      registrationIds: [reg.id],
+      published: false,
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      setSubmitting(false);
+      logout();
+      return;
+    }
+
+    setSubmitting(false);
+
+    if (res.ok) {
       setNotification({
         type: 'success',
-        message: 'Publikasi pengumuman untuk kandidat berhasil dibatalkan sementara.',
+        message: `Publikasi pengumuman untuk ${reg.volunteer?.name || 'kandidat'} berhasil dibatalkan sementara.`,
+      });
+      await fetchAnnouncements();
+      if (typeof onUpdated === 'function') onUpdated();
+    } else {
+      setNotification({
+        type: 'error',
+        message: res.message || 'Gagal membatalkan publikasi pengumuman.',
       });
     }
   }
+
+  const selectedEventObj = events.find((e) => String(e.id) === String(filterEventId));
 
   return (
     <div className={embedded ? 'space-y-6' : 'space-y-6 max-w-7xl mx-auto'}>
@@ -167,7 +223,7 @@ export default function AdminPengumumanHasil({ embedded = false }) {
             <h1 className="page-title">Pengumuman Hasil Seleksi</h1>
           )}
           <p className="text-sm text-gray-500 mt-1">
-            Tetapkan status kelulusan akhir kandidat setelah wawancara, lalu publikasikan hasil seleksi secara resmi ke dashboard relawan.
+            Tetapkan status kelulusan akhir kandidat setelah wawancara, lalu publikasikan hasil seleksi secara resmi ke database.
           </p>
         </div>
 
@@ -175,12 +231,13 @@ export default function AdminPengumumanHasil({ embedded = false }) {
         {filterEventId !== 'Semua' && (
           <button
             type="button"
+            disabled={submitting}
             onClick={() =>
               setPublishModal({
                 isOpen: true,
                 eventId: filterEventId,
                 regIds: null,
-                targetName: `seluruh kandidat pada "${getEventById(filterEventId)?.nama}"`,
+                targetName: `seluruh kandidat pada "${selectedEventObj?.title || 'program kerja ini'}"`,
               })
             }
             className="btn-primary text-xs font-bold flex items-center gap-2 py-2.5 shadow-sm"
@@ -201,17 +258,25 @@ export default function AdminPengumumanHasil({ embedded = false }) {
           }`}
         >
           <div className="flex items-center gap-2">
-            {notification.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+            {notification.type === 'success' ? (
+              <CheckCircle2 size={18} className="shrink-0" />
+            ) : (
+              <AlertCircle size={18} className="shrink-0" />
+            )}
             <span className="font-semibold">{notification.message}</span>
           </div>
-          <button onClick={() => setNotification(null)} className="text-gray-400 hover:text-gray-600">
+          <button
+            type="button"
+            onClick={() => setNotification(null)}
+            className="text-gray-400 hover:text-gray-600"
+          >
             <X size={16} />
           </button>
         </div>
       )}
 
       {/* Info Status Publikasi */}
-      {pendingPublishCount > 0 && (
+      {counts.pendingPublish > 0 && (
         <div className="p-4 bg-sky-50 border border-sky-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sky-950">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-sky-200 text-sky-950 rounded-xl">
@@ -219,10 +284,10 @@ export default function AdminPengumumanHasil({ embedded = false }) {
             </div>
             <div>
               <p className="text-sm font-bold">
-                Ada {pendingPublishCount} keputusan akhir yang tersimpan tetapi belum dipublikasikan.
+                Ada {counts.pendingPublish} keputusan akhir yang tersimpan tetapi belum dipublikasikan.
               </p>
               <p className="text-xs text-sky-800 mt-0.5">
-                Kandidat belum dapat melihat hasil seleksi ini sebelum Anda menekan tombol "Publikasikan".
+                Kandidat belum dapat melihat hasil seleksi ini sebelum Anda menekan tombol "Publikasi".
               </p>
             </div>
           </div>
@@ -236,7 +301,7 @@ export default function AdminPengumumanHasil({ embedded = false }) {
             <SearchBar
               value={search}
               onChange={setSearch}
-              placeholder="Cari nama relawan atau divisi..."
+              placeholder="Cari nama relawan, email, atau divisi..."
             />
           </div>
 
@@ -247,9 +312,9 @@ export default function AdminPengumumanHasil({ embedded = false }) {
               className="w-full form-input py-2.5 text-xs font-semibold"
             >
               <option value="Semua">Semua Program Kerja</option>
-              {allEvents.map((evt) => (
-                <option key={evt.id} value={evt.id}>
-                  {evt.nama}
+              {events.map((evt) => (
+                <option key={evt.id} value={String(evt.id)}>
+                  {evt.title}
                 </option>
               ))}
             </select>
@@ -262,8 +327,8 @@ export default function AdminPengumumanHasil({ embedded = false }) {
               className="w-full form-input py-2.5 text-xs font-semibold"
             >
               <option value="Semua">Semua Status Publikasi</option>
-              <option value="Diumumkan">Sudah Diumumkan</option>
-              <option value="Belum Diumumkan">Belum Diumumkan</option>
+              <option value="PUBLISHED">Sudah Diumumkan</option>
+              <option value="UNPUBLISHED">Belum Diumumkan</option>
             </select>
           </div>
         </div>
@@ -271,7 +336,11 @@ export default function AdminPengumumanHasil({ embedded = false }) {
 
       {/* Tabel Kandidat Terwawancara & Keputusan */}
       <div className="card p-0 overflow-hidden">
-        {evaluatedCandidates.length === 0 ? (
+        {loading ? (
+          <div className="p-10 text-center text-sm text-gray-500 font-medium">
+            Memuat data pengumuman hasil seleksi dari database...
+          </div>
+        ) : items.length === 0 ? (
           <div className="p-8">
             <EmptyState
               icon={Megaphone}
@@ -293,25 +362,25 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {evaluatedCandidates.map((reg) => {
-                  const applicant = allUsers.find((u) => u.id === reg.userId);
-                  const event = getEventById(reg.eventId);
-                  const score = reg.penilaianWawancara;
-                  const finalDec = reg.keputusanAkhir;
-                  const isPublished = Boolean(reg.pengumuman?.dipublikasikan);
+                {items.map((reg) => {
+                  const applicant = reg.volunteer;
+                  const event = reg.event;
+                  const score = reg.interviewSchedule?.assessment;
+                  const hasDecision = reg.hasFinalDecision;
+                  const isPublished = Boolean(reg.announcementPublished);
 
                   return (
                     <tr key={reg.id} className="hover:bg-amber-50/20 transition-colors">
                       {/* Kandidat */}
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-amber-400 text-gray-950 font-black flex items-center justify-center text-sm shadow-sm">
-                            {applicant?.nama?.charAt(0)?.toUpperCase() || 'K'}
+                          <div className="w-9 h-9 rounded-xl bg-amber-400 text-gray-950 font-black flex items-center justify-center text-sm shadow-sm shrink-0">
+                            {applicant?.name?.charAt(0)?.toUpperCase() || 'K'}
                           </div>
                           <div>
-                            <p className="font-bold text-gray-900">{applicant?.nama || 'Relawan'}</p>
+                            <p className="font-bold text-gray-900">{applicant?.name || 'Relawan'}</p>
                             <span className="inline-block mt-0.5 px-2 py-0.5 bg-gray-100 text-gray-700 rounded text-xs font-medium">
-                              Divisi: {reg.divisi || 'Acara'}
+                              Divisi: {reg.division || 'Umum'}
                             </span>
                           </div>
                         </div>
@@ -319,27 +388,33 @@ export default function AdminPengumumanHasil({ embedded = false }) {
 
                       {/* Event */}
                       <td className="px-6 py-4">
-                        <p className="font-semibold text-gray-900 line-clamp-1">{event?.nama || '-'}</p>
-                        <p className="text-xs text-gray-500 mt-0.5">{applicant?.jurusan || 'Mahasiswa'}</p>
+                        <p className="font-semibold text-gray-900 line-clamp-1">{event?.title || '-'}</p>
+                        <p className="text-xs text-gray-500 mt-0.5">{applicant?.email || '-'}</p>
                       </td>
 
                       {/* Nilai */}
                       <td className="px-6 py-4 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1 font-black text-sm text-gray-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                          <Star size={13} className="text-amber-500 fill-amber-500" />
-                          <span>{score?.nilaiRataRata || '-'}</span>
-                          <span className="text-[11px] font-normal text-gray-500">/ 5.0</span>
-                        </div>
+                        {score ? (
+                          <div className="inline-flex items-center gap-1 font-black text-sm text-gray-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                            <Star size={13} className="text-amber-500 fill-amber-500" />
+                            <span>{Number(score.score).toFixed(1)}</span>
+                            <span className="text-[11px] font-normal text-gray-500">/ 5.0</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-400">-</span>
+                        )}
                       </td>
 
                       {/* Keputusan Akhir */}
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {finalDec ? (
+                        {hasDecision ? (
                           <div>
-                            <StatusBadge status={finalDec.keputusan} />
-                            <p className="text-[11px] text-gray-400 mt-0.5">
-                              {formatDate(finalDec.ditetapkanPada)}
-                            </p>
+                            <StatusBadge status={reg.statusLabel} />
+                            {reg.finalDecidedAt && (
+                              <p className="text-[11px] text-gray-400 mt-0.5">
+                                {formatDate(reg.finalDecidedAt)}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-amber-800 font-semibold bg-amber-100 px-2.5 py-1 rounded-full border border-amber-300">
@@ -364,12 +439,12 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                       {/* Actions */}
                       <td className="px-6 py-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-2">
-                          {/* Tombol Tetapkan / Ubah Keputusan */}
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => openDecisionModal(reg, 'Lolos Seleksi Akhir')}
-                              className="px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 shadow-sm transition-all"
+                              disabled={submitting}
+                              onClick={() => openDecisionModal(reg, 'ACCEPTED')}
+                              className="px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 shadow-sm transition-all disabled:opacity-60"
                               title="Tetapkan Lolos Seleksi Akhir"
                             >
                               <Check size={13} />
@@ -377,8 +452,9 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => openDecisionModal(reg, 'Tidak Lolos Seleksi Akhir')}
-                              className="px-2.5 py-1 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1 shadow-sm transition-all"
+                              disabled={submitting}
+                              onClick={() => openDecisionModal(reg, 'REJECTED')}
+                              className="px-2.5 py-1 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1 shadow-sm transition-all disabled:opacity-60"
                               title="Tetapkan Tidak Lolos Seleksi Akhir"
                             >
                               <X size={13} />
@@ -386,18 +462,18 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                             </button>
                           </div>
 
-                          {/* Tombol Publikasi / Batal Publikasi */}
-                          {finalDec && (
+                          {hasDecision && (
                             <>
                               {!isPublished ? (
                                 <button
                                   type="button"
+                                  disabled={submitting}
                                   onClick={() =>
                                     setPublishModal({
                                       isOpen: true,
                                       eventId: reg.eventId,
                                       regIds: [reg.id],
-                                      targetName: applicant?.nama || 'kandidat',
+                                      targetName: applicant?.name || 'kandidat',
                                     })
                                   }
                                   className="btn-primary text-xs font-bold px-3 py-1 rounded-lg flex items-center gap-1 shadow-sm"
@@ -409,6 +485,7 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                               ) : (
                                 <button
                                   type="button"
+                                  disabled={submitting}
                                   onClick={() => handleUnpublish(reg)}
                                   className="p-1.5 text-gray-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors text-xs"
                                   title="Tarik / Batalkan Publikasi Sementara"
@@ -432,43 +509,42 @@ export default function AdminPengumumanHasil({ embedded = false }) {
       {/* Modal Tetapkan Keputusan Akhir */}
       <Modal
         show={decisionModal.isOpen}
-        onClose={() => setDecisionModal({ ...decisionModal, isOpen: false })}
+        onClose={() => !submitting && setDecisionModal({ ...decisionModal, isOpen: false })}
         size="lg"
       >
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <Award size={18} className="text-amber-500" />
             <span className="font-bold text-gray-900">
               Konfirmasi Penetapan Keputusan Akhir
             </span>
           </div>
-        </Modal.Header>
-        <Modal.Body>
+        </ModalHeader>
+        <ModalBody>
           {decisionModal.reg && (() => {
-            const applicant = allUsers.find((u) => u.id === decisionModal.reg.userId);
-            const event = getEventById(decisionModal.reg.eventId);
-            const score = decisionModal.reg.penilaianWawancara;
+            const applicant = decisionModal.reg.volunteer;
+            const event = decisionModal.reg.event;
+            const score = decisionModal.reg.interviewSchedule?.assessment;
 
             return (
               <div className="space-y-4">
-                {/* Ringkasan Kandidat */}
                 <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between text-xs">
                   <div>
-                    <p className="font-bold text-gray-900 text-sm">{applicant?.nama}</p>
-                    <p className="text-gray-500">{event?.nama}</p>
+                    <p className="font-bold text-gray-900 text-sm">{applicant?.name || '-'}</p>
+                    <p className="text-gray-500">{event?.title || '-'}</p>
                     <span className="inline-block mt-1 px-2 py-0.5 bg-gray-200 text-gray-800 rounded font-semibold text-[11px]">
-                      Divisi: {decisionModal.reg.divisi}
+                      Divisi: {decisionModal.reg.division || 'Umum'}
                     </span>
                   </div>
                   <div className="text-right">
                     <p className="text-gray-500 font-medium">Skor Wawancara</p>
                     <p className="text-base font-black text-amber-700">
-                      {score?.nilaiRataRata || '-'} <span className="text-xs text-gray-400">/ 5.0</span>
+                      {score ? Number(score.score).toFixed(1) : '-'}{' '}
+                      <span className="text-xs text-gray-400">/ 5.0</span>
                     </p>
                   </div>
                 </div>
 
-                {/* Status yang akan ditetapkan */}
                 <div>
                   <p className="text-xs font-semibold text-gray-700 mb-1.5">Keputusan yang Dipilih:</p>
                   <div className="grid grid-cols-2 gap-3">
@@ -477,12 +553,14 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                       onClick={() =>
                         setDecisionModal({
                           ...decisionModal,
-                          keputusan: 'Lolos Seleksi Akhir',
-                          catatan: `Selamat! Anda dinyatakan lolos sebagai volunteer panitia divisi ${decisionModal.reg.divisi || 'Acara'} kepanitiaan UK-PSM.`,
+                          decision: 'ACCEPTED',
+                          catatan: `Selamat! Anda dinyatakan lolos sebagai volunteer panitia divisi ${
+                            decisionModal.reg.division || 'Acara'
+                          } kepanitiaan UK-PSM.`,
                         })
                       }
                       className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                        decisionModal.keputusan === 'Lolos Seleksi Akhir'
+                        decisionModal.decision === 'ACCEPTED'
                           ? 'bg-emerald-50 border-emerald-400 text-emerald-900 ring-2 ring-emerald-300'
                           : 'border-gray-200 text-gray-600 hover:bg-gray-50'
                       }`}
@@ -495,12 +573,13 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                       onClick={() =>
                         setDecisionModal({
                           ...decisionModal,
-                          keputusan: 'Tidak Lolos Seleksi Akhir',
-                          catatan: 'Terima kasih atas antusiasme dan partisipasi Anda dalam seluruh rangkaian seleksi volunteer UK-PSM.',
+                          decision: 'REJECTED',
+                          catatan:
+                            'Terima kasih atas antusiasme dan partisipasi Anda dalam seluruh rangkaian seleksi volunteer UK-PSM.',
                         })
                       }
                       className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                        decisionModal.keputusan === 'Tidak Lolos Seleksi Akhir'
+                        decisionModal.decision === 'REJECTED'
                           ? 'bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-300'
                           : 'border-gray-200 text-gray-600 hover:bg-gray-50'
                       }`}
@@ -511,10 +590,9 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                   </div>
                 </div>
 
-                {/* Catatan untuk relawan */}
                 <div>
                   <label className="form-label text-xs">
-                    Catatan Resmi Kelulusan untuk Relawan (Muncul saat Pengumuman Diterbitkan)
+                    Catatan Resmi Kelulusan untuk Relawan (Disimpan di Database)
                   </label>
                   <textarea
                     rows={3}
@@ -525,48 +603,52 @@ export default function AdminPengumumanHasil({ embedded = false }) {
                     className="w-full form-input text-xs"
                   />
                   <p className="text-[11px] text-gray-500 mt-1">
-                    Catatan ini akan dapat dibaca langsung oleh calon volunteer ketika pengumuman resmi dipublikasikan.
+                    Catatan ini disimpan bersama keputusan akhir di database PostgreSQL.
                   </p>
                 </div>
               </div>
             );
           })()}
-        </Modal.Body>
-        <Modal.Footer>
+        </ModalBody>
+        <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
           <div className="flex items-center justify-end gap-2 w-full">
             <button
+              type="button"
+              disabled={submitting}
               onClick={() => setDecisionModal({ ...decisionModal, isOpen: false })}
               className="btn-secondary text-xs"
             >
               Batal
             </button>
             <button
+              type="button"
+              disabled={submitting}
               onClick={handleSaveDecision}
               className={`text-xs font-bold px-4 py-2 rounded-xl text-white transition-all ${
-                decisionModal.keputusan === 'Lolos Seleksi Akhir'
+                decisionModal.decision === 'ACCEPTED'
                   ? 'bg-emerald-600 hover:bg-emerald-700'
                   : 'bg-rose-600 hover:bg-rose-700'
               }`}
             >
-              Simpan Keputusan Akhir
+              {submitting ? 'Menyimpan...' : 'Simpan Keputusan Akhir'}
             </button>
           </div>
-        </Modal.Footer>
+        </ModalFooter>
       </Modal>
 
       {/* Modal Konfirmasi Publikasi Pengumuman */}
       <Modal
         show={publishModal.isOpen}
-        onClose={() => setPublishModal({ ...publishModal, isOpen: false })}
+        onClose={() => !submitting && setPublishModal({ ...publishModal, isOpen: false })}
         size="md"
       >
-        <Modal.Header>
+        <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <Globe size={18} className="text-amber-500" />
             <span className="font-bold text-gray-900">Publikasi Pengumuman Seleksi</span>
           </div>
-        </Modal.Header>
-        <Modal.Body>
+        </ModalHeader>
+        <ModalBody>
           <div className="space-y-3">
             <p className="text-sm text-gray-600">
               Apakah Anda yakin ingin memublikasikan hasil seleksi untuk{' '}
@@ -575,24 +657,31 @@ export default function AdminPengumumanHasil({ embedded = false }) {
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-start gap-2">
               <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
               <span>
-                Setelah dipublikasikan, keputusan akhir dan catatan panitia akan langsung terlihat di dashboard serta riwayat pendaftaran akun relawan yang bersangkutan.
+                Status publikasi akan disimpan ke database PostgreSQL sehingga hasil kelulusan dan catatan panitia resmi dinyatakan terbit.
               </span>
             </div>
           </div>
-        </Modal.Body>
-        <Modal.Footer>
+        </ModalBody>
+        <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
           <div className="flex items-center justify-end gap-2 w-full">
             <button
+              type="button"
+              disabled={submitting}
               onClick={() => setPublishModal({ ...publishModal, isOpen: false })}
               className="btn-secondary text-xs"
             >
               Batal
             </button>
-            <button onClick={handlePublish} className="btn-primary text-xs font-bold">
-              Ya, Publikasikan Sekarang
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handlePublish}
+              className="btn-primary text-xs font-bold"
+            >
+              {submitting ? 'Memproses...' : 'Ya, Publikasikan Sekarang'}
             </button>
           </div>
-        </Modal.Footer>
+        </ModalFooter>
       </Modal>
     </div>
   );

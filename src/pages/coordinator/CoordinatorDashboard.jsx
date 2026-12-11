@@ -167,7 +167,7 @@ export default function CoordinatorDashboard() {
 
           {/* 4. Tidak Lolos Administrasi */}
           <div className="card p-4 border-l-4 border-rose-300">
-            <p className="text-xs text-gray-500 font-medium">Tidak Lolos Adm</p>
+            <p className="text-xs text-gray-500 font-medium">Tidak Lolos Administrasi</p>
             <p className="text-2xl font-black text-rose-700 mt-1">{stats.tidakLolosAdministrasi}</p>
             <p className="text-[11px] text-gray-400 mt-0.5">Berkas tidak memenuhi</p>
           </div>
@@ -202,7 +202,7 @@ export default function CoordinatorDashboard() {
 
           {/* 9. Tidak Lolos Seleksi Akhir */}
           <div className="card p-4 border-l-4 border-rose-400">
-            <p className="text-xs text-gray-500 font-medium">Tidak Lolos Akhir</p>
+            <p className="text-xs text-gray-500 font-medium">Tidak Lolos Seleksi Akhir</p>
             <p className="text-2xl font-black text-rose-600 mt-1">{stats.tidakLolosSeleksiAkhir}</p>
             <p className="text-[11px] text-gray-400 mt-0.5">Tidak terpilih</p>
           </div>

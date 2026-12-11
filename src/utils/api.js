@@ -218,3 +218,131 @@ export function saveCoordinatorInterviewAssessmentRequest(scheduleId, payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function getCoordinatorVolunteersRequest({ search = '', skill = 'Semua' } = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (skill && skill !== 'Semua') params.set('skill', skill);
+  const qs = params.toString();
+  return apiRequest(`/api/coordinator/volunteers${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export function updateCoordinatorProfileRequest(payload) {
+  return apiRequest('/api/coordinator/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getCoordinatorAnnouncementsRequest({
+  search = '',
+  eventId = 'Semua',
+  published = 'Semua',
+} = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (eventId && eventId !== 'Semua') params.set('eventId', String(eventId));
+  if (published && published !== 'Semua') params.set('published', published);
+  const qs = params.toString();
+  return apiRequest(`/api/coordinator/announcements${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export function saveRegistrationFinalDecisionRequest(registrationId, payload) {
+  return apiRequest(
+    `/api/coordinator/registrations/${encodeURIComponent(registrationId)}/final-decision`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function publishCoordinatorAnnouncementsRequest(payload) {
+  return apiRequest('/api/coordinator/announcements/publish', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getCoordinatorReportsRequest({
+  eventId = 'Semua',
+  eventStatus = 'Semua',
+} = {}) {
+  const params = new URLSearchParams();
+  if (eventId && eventId !== 'Semua') params.set('eventId', String(eventId));
+  if (eventStatus && eventStatus !== 'Semua') params.set('eventStatus', eventStatus);
+  const qs = params.toString();
+  return apiRequest(`/api/coordinator/reports${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+// === PUBLIC EVENTS & VOLUNTEER ENDPOINTS ===
+
+export function getPublicEventsRequest({
+  search = '',
+  status = 'Semua',
+  lokasi = 'Semua',
+  sort = 'terbaru',
+} = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (status && status !== 'Semua') params.set('status', status);
+  if (lokasi && lokasi !== 'Semua') params.set('lokasi', lokasi);
+  if (sort) params.set('sort', sort);
+  const qs = params.toString();
+  return apiRequest(`/api/events${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export function getPublicEventDetailRequest(eventId) {
+  return apiRequest(`/api/events/${encodeURIComponent(eventId)}`, {
+    method: 'GET',
+  });
+}
+
+export function getVolunteerDashboardRequest() {
+  return apiRequest('/api/volunteer/dashboard', {
+    method: 'GET',
+  });
+}
+
+export function getVolunteerRegistrationsRequest({
+  search = '',
+  status = 'Semua',
+  sort = 'desc',
+} = {}) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set('search', search.trim());
+  if (status && status !== 'Semua') params.set('status', status);
+  if (sort) params.set('sort', sort);
+  const qs = params.toString();
+  return apiRequest(`/api/volunteer/registrations${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export function createVolunteerRegistrationRequest(payload) {
+  return apiRequest('/api/volunteer/registrations', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getVolunteerHistoryRequest() {
+  return apiRequest('/api/volunteer/history', {
+    method: 'GET',
+  });
+}
+
+export function updateVolunteerProfileRequest(payload) {
+  return apiRequest('/api/volunteer/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}

@@ -1,7 +1,7 @@
 // pages/coordinator/ApplicantManagement.jsx
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Modal, Button } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
   ClipboardList, Check, X, Eye, ArrowUpDown, CheckCircle2,
   AlertCircle, RotateCcw, Mail, Phone, FileCheck2, Megaphone, Clock
@@ -13,12 +13,12 @@ import ConfirmationDialog from '../../components/ConfirmationDialog';
 import AdminSeleksiAdministrasi from './AdminSeleksiAdministrasi';
 import AdminPengumumanHasil from './AdminPengumumanHasil';
 import { useAuth } from '../../context/AuthContext';
-import { useVolunteerData } from '../../context/VolunteerDataContext';
 import { formatDate, formatDateTime } from '../../utils/dateHelpers';
 import {
   getCoordinatorRegistrationsRequest,
   getCoordinatorRegistrationDetailRequest,
   updateRegistrationAdministrationRequest,
+  getCoordinatorAnnouncementsRequest,
 } from '../../utils/api';
 
 const VALID_TABS = ['semua', 'administrasi', 'pengumuman'];
@@ -44,7 +44,6 @@ const ADMIN_DECISION_META = {
 
 export default function ApplicantManagement() {
   const { logout } = useAuth();
-  const { registrations: localRegistrations } = useVolunteerData();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
@@ -58,6 +57,7 @@ export default function ApplicantManagement() {
     administrativePassed: 0,
     administrativeFailed: 0,
   });
+  const [pendingPublishCount, setPendingPublishCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -114,32 +114,35 @@ export default function ApplicantManagement() {
   }, [search, filterEventId, filterStatus, sortOrder, logout]);
 
   const refreshCounts = useCallback(async () => {
-    const res = await getCoordinatorRegistrationsRequest({ sort: 'desc' });
-    if (res.status === 401 || res.status === 403) {
+    const [regRes, annRes] = await Promise.all([
+      getCoordinatorRegistrationsRequest({ sort: 'desc' }),
+      getCoordinatorAnnouncementsRequest(),
+    ]);
+
+    if (
+      regRes.status === 401 ||
+      regRes.status === 403 ||
+      annRes.status === 401 ||
+      annRes.status === 403
+    ) {
       logout();
       return;
     }
-    if (res.ok && res.data?.counts) {
-      setCounts(res.data.counts);
+
+    if (regRes.ok && regRes.data?.counts) {
+      setCounts(regRes.data.counts);
+    }
+    if (annRes.ok && annRes.data?.counts) {
+      setPendingPublishCount(annRes.data.counts.pendingPublish || 0);
     }
   }, [logout]);
 
   useEffect(() => {
     if (activeTab === 'semua') {
       fetchRegistrations();
-    } else {
-      refreshCounts();
     }
+    refreshCounts();
   }, [activeTab, fetchRegistrations, refreshCounts]);
-
-  const allLocalRegistrations = localRegistrations();
-  const pendingPublishCount = useMemo(
-    () =>
-      allLocalRegistrations.filter(
-        (r) => r.keputusanAkhir && (!r.pengumuman || !r.pengumuman.dipublikasikan)
-      ).length,
-    [allLocalRegistrations]
-  );
 
   function isAdminEditable(reg) {
     return !reg?.interviewSchedule && !LOCKED_ADMIN_STATUSES.includes(reg?.status);
@@ -205,7 +208,7 @@ export default function ApplicantManagement() {
       if (selectedReg && selectedReg.id === res.data.id) {
         setSelectedReg(res.data);
       }
-      await fetchRegistrations();
+      await Promise.all([fetchRegistrations(), refreshCounts()]);
     } else {
       setNotification({
         type: 'error',
@@ -299,7 +302,9 @@ export default function ApplicantManagement() {
         <AdminSeleksiAdministrasi embedded onStatusUpdated={refreshCounts} />
       )}
 
-      {activeTab === 'pengumuman' && <AdminPengumumanHasil embedded />}
+      {activeTab === 'pengumuman' && (
+        <AdminPengumumanHasil embedded onUpdated={refreshCounts} />
+      )}
 
       {activeTab === 'semua' && (
         <>
@@ -320,6 +325,7 @@ export default function ApplicantManagement() {
                 <span>{notification.message}</span>
               </div>
               <button
+                type="button"
                 onClick={() => setNotification(null)}
                 className="text-xs text-gray-400 hover:text-gray-700 font-semibold"
               >
@@ -390,6 +396,7 @@ export default function ApplicantManagement() {
 
                 {(search || filterEventId !== 'Semua' || filterStatus !== 'Semua') && (
                   <button
+                    type="button"
                     onClick={() => {
                       setSearch('');
                       setFilterEventId('Semua');
@@ -529,16 +536,16 @@ export default function ApplicantManagement() {
           {/* Modal Detail Pendaftar & Berkas */}
           {selectedReg && (
             <Modal show={Boolean(selectedReg)} onClose={() => setSelectedReg(null)} size="md">
-              <Modal.Header>
+              <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
                 <span className="font-bold text-gray-900">Detail Calon Relawan & Berkas</span>
-              </Modal.Header>
-              <Modal.Body className="space-y-4">
-                {loadingDetail && !selectedReg ? (
-                  <p className="text-xs text-gray-500 py-6 text-center">
-                    Memuat detail pendaftar...
+              </ModalHeader>
+              <ModalBody className="space-y-4">
+                {loadingDetail && (
+                  <p className="text-[11px] text-amber-700 font-medium">
+                    Memperbarui detail terbaru dari database...
                   </p>
-                ) : (
-                  <div className="space-y-4 text-sm">
+                )}
+                <div className="space-y-4 text-sm">
                     <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 space-y-2">
                       <p className="font-extrabold text-base text-gray-900">
                         {selectedReg.volunteer?.name || 'Relawan'}
@@ -614,17 +621,21 @@ export default function ApplicantManagement() {
                       </div>
                     </div>
                   </div>
-                )}
-              </Modal.Body>
-              <Modal.Footer className="flex flex-wrap justify-end gap-2">
-                <Button color="gray" onClick={() => setSelectedReg(null)}>
+              </ModalBody>
+              <ModalFooter className="flex flex-wrap justify-end gap-2 bg-gray-50/70 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setSelectedReg(null)}
+                  className="btn-secondary text-xs px-4 py-2"
+                >
                   Tutup
-                </Button>
+                </button>
                 {isAdminEditable(selectedReg) && (
                   <>
                     {selectedReg.status !== 'PENDING' && (
-                      <Button
-                        color="light"
+                      <button
+                        type="button"
+                        className="btn-secondary text-xs px-4 py-2"
                         onClick={() => {
                           const r = selectedReg;
                           setSelectedReg(null);
@@ -632,11 +643,12 @@ export default function ApplicantManagement() {
                         }}
                       >
                         Menunggu
-                      </Button>
+                      </button>
                     )}
                     {selectedReg.status !== 'ADMINISTRATIVE_FAILED' && (
-                      <Button
-                        color="failure"
+                      <button
+                        type="button"
+                        className="btn-danger text-xs px-4 py-2 font-bold"
                         onClick={() => {
                           const r = selectedReg;
                           setSelectedReg(null);
@@ -644,7 +656,7 @@ export default function ApplicantManagement() {
                         }}
                       >
                         Tidak Lolos
-                      </Button>
+                      </button>
                     )}
                     {selectedReg.status !== 'ADMINISTRATIVE_PASSED' && (
                       <button
@@ -661,7 +673,7 @@ export default function ApplicantManagement() {
                     )}
                   </>
                 )}
-              </Modal.Footer>
+              </ModalFooter>
             </Modal>
           )}
 
@@ -674,6 +686,7 @@ export default function ApplicantManagement() {
             message={confirmAction?.message}
             confirmLabel={submitting ? 'Menyimpan...' : 'Ya, Lanjutkan'}
             dangerous={confirmAction?.dangerous}
+            disabled={submitting}
           />
         </>
       )}

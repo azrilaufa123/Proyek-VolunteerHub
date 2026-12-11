@@ -170,7 +170,7 @@ export default function RegisterPage() {
                     type={showPassword ? 'text' : 'password'}
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    placeholder="Minimal 6 karakter"
+                    placeholder="Minimal 8 karakter"
                     className="form-input pl-10 pr-10"
                   />
                   <button
@@ -253,7 +253,7 @@ export default function RegisterPage() {
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">
-          Registrasi ini otomatis memberikan peran sebagai Relawan pada simulasi sistem.
+          Registrasi ini otomatis memberikan peran sebagai Relawan pada sistem VolunteerHub.
         </p>
       </div>
     </div>

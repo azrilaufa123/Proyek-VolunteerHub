@@ -1,7 +1,7 @@
 // pages/LoginPage.jsx
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail, Users, ArrowRight, Info } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, Users, ArrowRight } from 'lucide-react';
 import { useAuth, normalizeRole } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -43,13 +43,6 @@ export default function LoginPage() {
     } else {
       setError(result.message);
     }
-  }
-
-  // Helper cepat untuk demo
-  function fillDemo(userEmail, userPass) {
-    setEmail(userEmail);
-    setPassword(userPass);
-    setError('');
   }
 
   return (
@@ -131,38 +124,10 @@ export default function LoginPage() {
               <ArrowRight size={18} />
             </button>
           </form>
-
-          {/* Quick Demo Credentials Box */}
-          <div className="mt-8 pt-6 border-t border-gray-100">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700 uppercase tracking-wider mb-3">
-              <Info size={14} className="text-amber-600" />
-              <span>Akun Demo untuk Pengujian</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => fillDemo('relawan@volunteerhub.id', 'relawan123')}
-                className="p-2.5 text-left border border-amber-200 hover:border-amber-400 hover:bg-amber-50/50 rounded-xl transition-colors"
-              >
-                <p className="font-bold text-gray-800">Demo Relawan</p>
-                <p className="text-gray-500 truncate mt-0.5">relawan@volunteerhub.id</p>
-                <span className="text-[10px] text-amber-700 font-bold block mt-1">Gunakan Akun</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('koordinator@volunteerhub.id', 'koordinator123')}
-                className="p-2.5 text-left border border-amber-200 hover:border-amber-400 hover:bg-amber-50/50 rounded-xl transition-colors"
-              >
-                <p className="font-bold text-gray-800">Demo Koordinator</p>
-                <p className="text-gray-500 truncate mt-0.5">koordinator@volunteerhub.id</p>
-                <span className="text-[10px] text-amber-700 font-bold block mt-1">Gunakan Akun</span>
-              </button>
-            </div>
-          </div>
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">
-          Autentikasi ini berjalan secara lokal untuk demonstrasi prototipe frontend.
+          Masuk menggunakan email dan password akun VolunteerHub yang terdaftar.
         </p>
       </div>
     </div>

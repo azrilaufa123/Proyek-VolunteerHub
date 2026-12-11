@@ -1,4 +1,5 @@
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const { PrismaClient } = require('@prisma/client');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 
@@ -274,6 +275,11 @@ function formatCoordinatorRegistration(reg) {
     motivation: reg.motivation || '',
     adminNotes: reg.adminNotes || '',
     adminReviewedAt: reg.adminReviewedAt || null,
+    finalNotes: reg.finalNotes || '',
+    finalDecidedAt: reg.finalDecidedAt || null,
+    announcementPublished: Boolean(reg.announcementPublished),
+    announcementPublishedAt: reg.announcementPublishedAt || null,
+    hasFinalDecision: reg.status === 'ACCEPTED' || reg.status === 'REJECTED',
     status: reg.status,
     statusLabel: mapRegistrationStatusLabel(reg),
     appliedAt: reg.appliedAt,
@@ -323,7 +329,7 @@ function mapRegistrationStatusLabel(reg) {
   return 'Menunggu Seleksi Administrasi';
 }
 
-function computeRegistrationStats(registrations, publishedAnnouncements) {
+function computeRegistrationStats(registrations) {
   const totalPendaftar = registrations.length;
   let menungguAdministrasi = 0;
   let lolosAdministrasi = 0;
@@ -333,6 +339,7 @@ function computeRegistrationStats(registrations, publishedAnnouncements) {
   let belumKeputusanAkhir = 0;
   let lolosSeleksiAkhir = 0;
   let tidakLolosSeleksiAkhir = 0;
+  let hasilDiumumkan = 0;
 
   for (const reg of registrations) {
     const hasSchedule = Boolean(reg.interviewSchedule);
@@ -379,6 +386,10 @@ function computeRegistrationStats(registrations, publishedAnnouncements) {
     if (reg.status === 'REJECTED') {
       tidakLolosSeleksiAkhir += 1;
     }
+
+    if (reg.announcementPublished) {
+      hasilDiumumkan += 1;
+    }
   }
 
   return {
@@ -391,7 +402,7 @@ function computeRegistrationStats(registrations, publishedAnnouncements) {
     belumKeputusanAkhir,
     lolosSeleksiAkhir,
     tidakLolosSeleksiAkhir,
-    hasilDiumumkan: publishedAnnouncements,
+    hasilDiumumkan,
   };
 }
 
@@ -413,7 +424,7 @@ router.get('/dashboard', async (req, res) => {
 
     const registrationWhere = parsedEventId ? { eventId: parsedEventId } : {};
 
-    const [events, registrations, totalVolunteers, publishedAnnouncements, totalAllRegistrations] =
+    const [events, registrations, totalVolunteers, totalAllRegistrations] =
       await Promise.all([
         prisma.event.findMany({
           select: {
@@ -450,11 +461,10 @@ router.get('/dashboard', async (req, res) => {
           orderBy: { appliedAt: 'desc' },
         }),
         prisma.user.count({ where: { role: 'RELAWAN' } }),
-        prisma.selectionAnnouncement.count({ where: { published: true } }),
         prisma.registration.count(),
       ]);
 
-    const stats = computeRegistrationStats(registrations, publishedAnnouncements);
+    const stats = computeRegistrationStats(registrations);
 
     const recentApplications = registrations.slice(0, 5).map((reg) => ({
       id: reg.id,
@@ -1701,11 +1711,81 @@ router.put('/interviews/:id/assessment', async (req, res) => {
   }
 });
 
+function createCoordinatorToken(user) {
+  return jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: '2h' }
+  );
+}
+
+function formatAcceptedVolunteer(user) {
+  const skillsList =
+    typeof user.skills === 'string' && user.skills.trim()
+      ? user.skills
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+  const regs = Array.isArray(user.registrations)
+    ? user.registrations.map((reg) => ({
+        id: reg.id,
+        eventId: reg.eventId,
+        eventTitle: reg.event?.title || 'Kegiatan',
+        eventLocation: reg.event?.location || '',
+        eventDate: reg.event?.eventDate || null,
+        eventStatus: reg.event?.status || '',
+        division: reg.division || 'Umum',
+        motivation: reg.motivation || '',
+        status: reg.status,
+        statusLabel: mapRegistrationStatusLabel(reg),
+        appliedAt: reg.appliedAt,
+        updatedAt: reg.updatedAt,
+        isAccepted: reg.status === 'ACCEPTED',
+        interviewScore: reg.interviewSchedule?.assessment?.score ?? null,
+        recommendation: reg.interviewSchedule?.assessment?.recommendation || '',
+      }))
+    : [];
+
+  const acceptedRegistrations = regs.filter((r) => r.status === 'ACCEPTED');
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    skills: skillsList,
+    skillsText: user.skills || '',
+    role: user.role,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+    acceptedCount: acceptedRegistrations.length,
+    totalRegistrations: regs.length,
+    acceptedRegistrations,
+    registrations: regs,
+  };
+}
+
 // GET /api/coordinator/volunteers
 router.get('/volunteers', async (req, res) => {
   try {
-    const volunteers = await prisma.user.findMany({
-      where: { role: 'RELAWAN' },
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const skill = typeof req.query.skill === 'string' ? req.query.skill.trim() : '';
+
+    const acceptedUsers = await prisma.user.findMany({
+      where: {
+        role: 'RELAWAN',
+        registrations: {
+          some: {
+            status: 'ACCEPTED',
+          },
+        },
+      },
       select: {
         id: true,
         name: true,
@@ -1714,20 +1794,610 @@ router.get('/volunteers', async (req, res) => {
         skills: true,
         role: true,
         createdAt: true,
+        updatedAt: true,
+        registrations: {
+          include: {
+            event: {
+              select: {
+                id: true,
+                title: true,
+                location: true,
+                eventDate: true,
+                status: true,
+              },
+            },
+            interviewSchedule: {
+              include: {
+                assessment: true,
+              },
+            },
+          },
+          orderBy: { appliedAt: 'desc' },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
 
+    const formattedVolunteers = acceptedUsers.map(formatAcceptedVolunteer);
+
+    const skillSet = new Set();
+    formattedVolunteers.forEach((vol) => {
+      vol.skills.forEach((item) => skillSet.add(item));
+    });
+    const availableSkills = Array.from(skillSet).sort((a, b) => a.localeCompare(b, 'id'));
+
+    const filteredVolunteers = formattedVolunteers.filter((vol) => {
+      const matchSearch =
+        !search ||
+        vol.name.toLowerCase().includes(search) ||
+        vol.email.toLowerCase().includes(search) ||
+        vol.phone.toLowerCase().includes(search) ||
+        vol.skillsText.toLowerCase().includes(search) ||
+        vol.acceptedRegistrations.some(
+          (r) =>
+            r.eventTitle.toLowerCase().includes(search) ||
+            r.division.toLowerCase().includes(search)
+        );
+
+      const matchSkill =
+        !skill ||
+        skill === 'Semua' ||
+        vol.skills.some((item) => item.toLowerCase() === skill.toLowerCase());
+
+      return matchSearch && matchSkill;
+    });
+
     return res.json({
       status: 'success',
-      data: volunteers,
+      data: {
+        volunteers: filteredVolunteers,
+        availableSkills,
+        total: filteredVolunteers.length,
+      },
     });
   } catch (error) {
     console.error('Coordinator volunteers error:', error.message);
 
     return res.status(500).json({
       status: 'error',
-      message: 'Gagal mengambil data relawan',
+      message: 'Gagal mengambil data relawan diterima',
+    });
+  }
+});
+
+// PUT /api/coordinator/profile
+router.put('/profile', async (req, res) => {
+  try {
+    const rawName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const rawEmail = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const rawPhone =
+      typeof req.body.phone === 'string' ? req.body.phone.replace(/\s+/g, '').trim() : '';
+    const hasSkills = Object.prototype.hasOwnProperty.call(req.body || {}, 'skills');
+    const rawSkills =
+      hasSkills && typeof req.body.skills === 'string' ? req.body.skills.trim() : null;
+
+    const errors = [];
+    if (!rawName) {
+      errors.push('Nama lengkap koordinator wajib diisi.');
+    } else if (rawName.length < 2 || rawName.length > 120) {
+      errors.push('Nama lengkap harus terdiri dari 2 sampai 120 karakter.');
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!rawEmail) {
+      errors.push('Alamat email wajib diisi.');
+    } else if (!emailRegex.test(rawEmail) || rawEmail.length > 150) {
+      errors.push('Format alamat email tidak valid.');
+    }
+
+    const phoneRegex = /^(\+62|62|0)[0-9]{8,12}$/;
+    if (!rawPhone) {
+      errors.push('Nomor HP wajib diisi.');
+    } else if (!phoneRegex.test(rawPhone)) {
+      errors.push('Format nomor HP tidak valid. Contoh: 081234567890.');
+    }
+
+    if (hasSkills && rawSkills && rawSkills.length > 500) {
+      errors.push('Keahlian maksimal 500 karakter.');
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: errors[0],
+        errors,
+      });
+    }
+
+    const existingEmailOwner = await prisma.user.findFirst({
+      where: {
+        email: rawEmail,
+        NOT: { id: req.user.id },
+      },
+      select: { id: true },
+    });
+
+    if (existingEmailOwner) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Email tersebut sudah digunakan oleh akun lain.',
+      });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        status: 'error',
+        message: 'Konfigurasi autentikasi belum tersedia.',
+      });
+    }
+
+    const updateData = {
+      name: rawName,
+      email: rawEmail,
+      phone: rawPhone,
+    };
+    if (hasSkills) {
+      updateData.skills = rawSkills || null;
+    }
+
+    const updatedUser = await prisma.user.update({
+      where: { id: req.user.id },
+      data: updateData,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        skills: true,
+        role: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    const token = createCoordinatorToken(updatedUser);
+
+    return res.json({
+      status: 'success',
+      message: 'Data profil koordinator berhasil disimpan.',
+      data: {
+        user: updatedUser,
+        token,
+      },
+    });
+  } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(404).json({
+        status: 'error',
+        message: 'Akun koordinator tidak ditemukan.',
+      });
+    }
+    if (error.code === 'P2002') {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Email tersebut sudah digunakan oleh akun lain.',
+      });
+    }
+    console.error('Coordinator update profile error:', error.message);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Gagal menyimpan perubahan profil koordinator.',
+    });
+  }
+});
+
+// GET /api/coordinator/announcements?search=...&eventId=...&published=Semua|PUBLISHED|UNPUBLISHED
+router.get('/announcements', async (req, res) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const rawEventId = typeof req.query.eventId === 'string' ? req.query.eventId.trim() : '';
+    const rawPublished =
+      typeof req.query.published === 'string' ? req.query.published.trim().toUpperCase() : 'SEMUA';
+
+    let parsedEventId = null;
+    if (rawEventId && rawEventId.toUpperCase() !== 'SEMUA') {
+      parsedEventId = parsePositiveIntId(rawEventId);
+      if (!parsedEventId) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Parameter eventId tidak valid',
+        });
+      }
+    }
+
+    const [evaluatedRegs, events] = await Promise.all([
+      prisma.registration.findMany({
+        where: {
+          OR: [
+            { interviewSchedule: { is: { assessment: { isNot: null } } } },
+            { status: { in: ['ACCEPTED', 'REJECTED'] } },
+          ],
+        },
+        include: REGISTRATION_INCLUDE,
+        orderBy: { appliedAt: 'desc' },
+      }),
+      prisma.event.findMany({
+        select: { id: true, title: true, status: true, quota: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const formattedAll = evaluatedRegs.map(formatCoordinatorRegistration);
+
+    const counts = {
+      totalEvaluated: formattedAll.length,
+      pendingDecision: formattedAll.filter((r) => !r.hasFinalDecision).length,
+      decided: formattedAll.filter((r) => r.hasFinalDecision).length,
+      published: formattedAll.filter((r) => r.hasFinalDecision && r.announcementPublished).length,
+      pendingPublish: formattedAll.filter((r) => r.hasFinalDecision && !r.announcementPublished)
+        .length,
+    };
+
+    const filtered = formattedAll.filter((reg) => {
+      if (parsedEventId && reg.eventId !== parsedEventId) return false;
+
+      if (rawPublished === 'PUBLISHED' || rawPublished === 'DIUMUMKAN') {
+        if (!reg.announcementPublished) return false;
+      } else if (rawPublished === 'UNPUBLISHED' || rawPublished === 'BELUM_DIUMUMKAN') {
+        if (reg.announcementPublished) return false;
+      }
+
+      if (search) {
+        const hay = [
+          reg.volunteer?.name,
+          reg.volunteer?.email,
+          reg.division,
+          reg.event?.title,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (!a.hasFinalDecision && b.hasFinalDecision) return -1;
+      if (a.hasFinalDecision && !b.hasFinalDecision) return 1;
+      if (!a.announcementPublished && b.announcementPublished) return -1;
+      if (a.announcementPublished && !b.announcementPublished) return 1;
+      return new Date(b.appliedAt) - new Date(a.appliedAt);
+    });
+
+    return res.json({
+      status: 'success',
+      data: {
+        items: filtered,
+        events,
+        counts,
+      },
+    });
+  } catch (error) {
+    console.error('Coordinator announcements list error:', error.message);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Gagal mengambil data pengumuman hasil seleksi',
+    });
+  }
+});
+
+// PATCH /api/coordinator/registrations/:id/final-decision
+router.patch('/registrations/:id/final-decision', async (req, res) => {
+  try {
+    const registrationId = parsePositiveIntId(req.params.id);
+    if (!registrationId) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'ID pendaftaran tidak valid',
+      });
+    }
+
+    const decision =
+      typeof req.body?.decision === 'string' ? req.body.decision.trim().toUpperCase() : '';
+    if (decision !== 'ACCEPTED' && decision !== 'REJECTED') {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Keputusan akhir harus berupa ACCEPTED atau REJECTED.',
+      });
+    }
+
+    const rawNotes = req.body?.finalNotes;
+    if (rawNotes !== undefined && rawNotes !== null && typeof rawNotes !== 'string') {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Catatan keputusan akhir harus berupa teks.',
+      });
+    }
+
+    const finalNotes = typeof rawNotes === 'string' ? rawNotes.trim() : '';
+    if (finalNotes.length > 2000) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Catatan keputusan akhir maksimal 2000 karakter.',
+      });
+    }
+
+    const existing = await prisma.registration.findUnique({
+      where: { id: registrationId },
+      include: {
+        event: { select: { id: true, title: true, quota: true } },
+        interviewSchedule: {
+          include: { assessment: { select: { id: true } } },
+        },
+      },
+    });
+
+    if (!existing) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'Data pendaftar tidak ditemukan',
+      });
+    }
+
+    const hasAssessment = Boolean(existing.interviewSchedule?.assessment);
+    const alreadyFinalized = existing.status === 'ACCEPTED' || existing.status === 'REJECTED';
+    if (!hasAssessment && !alreadyFinalized) {
+      return res.status(400).json({
+        status: 'error',
+        message:
+          'Keputusan akhir hanya dapat ditetapkan setelah kandidat memiliki penilaian wawancara.',
+      });
+    }
+
+    if (decision === 'ACCEPTED' && existing.event) {
+      const acceptedCount = await prisma.registration.count({
+        where: {
+          eventId: existing.eventId,
+          status: 'ACCEPTED',
+          id: { not: registrationId },
+        },
+      });
+      if (acceptedCount >= existing.event.quota) {
+        return res.status(400).json({
+          status: 'error',
+          message: `Kuota penerimaan relawan (${existing.event.quota}) untuk program kerja ini sudah penuh.`,
+        });
+      }
+    }
+
+    const defaultNote =
+      decision === 'ACCEPTED'
+        ? `Selamat! Anda dinyatakan lolos sebagai volunteer panitia divisi ${
+            existing.division || 'Acara'
+          } kepanitiaan UK-PSM.`
+        : 'Terima kasih atas antusiasme dan partisipasi Anda dalam seluruh rangkaian seleksi volunteer UK-PSM.';
+
+    const updated = await prisma.registration.update({
+      where: { id: registrationId },
+      data: {
+        status: decision,
+        finalNotes: finalNotes || defaultNote,
+        finalDecidedAt: new Date(),
+      },
+      include: REGISTRATION_INCLUDE,
+    });
+
+    return res.json({
+      status: 'success',
+      message: 'Keputusan akhir seleksi berhasil disimpan ke database',
+      data: formatCoordinatorRegistration(updated),
+    });
+  } catch (error) {
+    console.error('Coordinator final decision error:', error.message);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Gagal menyimpan keputusan akhir seleksi',
+    });
+  }
+});
+
+// PATCH /api/coordinator/announcements/publish
+router.patch('/announcements/publish', async (req, res) => {
+  try {
+    const published = req.body?.published;
+    if (typeof published !== 'boolean') {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Status publikasi harus berupa nilai boolean.',
+      });
+    }
+
+    const rawRegIds = Array.isArray(req.body?.registrationIds) ? req.body.registrationIds : null;
+    const parsedRegIds = rawRegIds
+      ? rawRegIds.map(parsePositiveIntId).filter((id) => id !== null)
+      : null;
+
+    if (rawRegIds && parsedRegIds.length !== rawRegIds.length) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Terdapat ID pendaftaran yang tidak valid.',
+      });
+    }
+
+    const parsedEventId = req.body?.eventId ? parsePositiveIntId(req.body.eventId) : null;
+    if (req.body?.eventId && !parsedEventId) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'ID program kerja tidak valid.',
+      });
+    }
+
+    if ((!parsedRegIds || parsedRegIds.length === 0) && !parsedEventId) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Tentukan kandidat atau program kerja yang akan dipublikasikan.',
+      });
+    }
+
+    const where = {
+      status: { in: ['ACCEPTED', 'REJECTED'] },
+      ...(parsedEventId ? { eventId: parsedEventId } : {}),
+      ...(parsedRegIds && parsedRegIds.length > 0 ? { id: { in: parsedRegIds } } : {}),
+    };
+
+    const result = await prisma.registration.updateMany({
+      where,
+      data: {
+        announcementPublished: published,
+        announcementPublishedAt: published ? new Date() : null,
+      },
+    });
+
+    if (result.count === 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Tidak ada kandidat dengan keputusan akhir tersimpan yang dapat diproses.',
+      });
+    }
+
+    return res.json({
+      status: 'success',
+      message: published
+        ? `Pengumuman hasil seleksi untuk ${result.count} kandidat resmi dipublikasikan.`
+        : `Publikasi pengumuman untuk ${result.count} kandidat berhasil dibatalkan sementara.`,
+      data: {
+        updatedCount: result.count,
+        published,
+      },
+    });
+  } catch (error) {
+    console.error('Coordinator publish announcement error:', error.message);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Gagal memperbarui status publikasi pengumuman',
+    });
+  }
+});
+
+// GET /api/coordinator/reports?eventId=...&eventStatus=...
+router.get('/reports', async (req, res) => {
+  try {
+    const rawEventId = typeof req.query.eventId === 'string' ? req.query.eventId.trim() : '';
+    const rawEventStatus =
+      typeof req.query.eventStatus === 'string' ? req.query.eventStatus.trim().toUpperCase() : '';
+
+    let parsedEventId = null;
+    if (rawEventId && rawEventId.toUpperCase() !== 'SEMUA') {
+      parsedEventId = parsePositiveIntId(rawEventId);
+      if (!parsedEventId) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Parameter eventId tidak valid',
+        });
+      }
+    }
+
+    if (
+      rawEventStatus &&
+      rawEventStatus !== 'SEMUA' &&
+      !ALLOWED_EVENT_STATUSES.includes(rawEventStatus)
+    ) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Parameter eventStatus harus DRAFT, OPEN, atau CLOSED.',
+      });
+    }
+
+    const [allEvents, allRegistrations] = await Promise.all([
+      prisma.event.findMany({
+        select: {
+          id: true,
+          title: true,
+          location: true,
+          eventDate: true,
+          quota: true,
+          status: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.registration.findMany({
+        include: REGISTRATION_INCLUDE,
+        orderBy: { appliedAt: 'desc' },
+      }),
+    ]);
+
+    const filteredEvents = allEvents.filter((evt) => {
+      if (parsedEventId && evt.id !== parsedEventId) return false;
+      if (rawEventStatus && rawEventStatus !== 'SEMUA' && evt.status !== rawEventStatus) {
+        return false;
+      }
+      return true;
+    });
+
+    const filteredEventIds = new Set(filteredEvents.map((e) => e.id));
+    const filteredRegs = allRegistrations.filter((r) => filteredEventIds.has(r.eventId));
+
+    const EVENT_STATUS_LABELS = {
+      DRAFT: 'Draft',
+      OPEN: 'Dibuka',
+      CLOSED: 'Ditutup',
+    };
+
+    const rekapPerKegiatan = filteredEvents.map((evt) => {
+      const eventRegs = filteredRegs.filter((r) => r.eventId === evt.id);
+      const evtStats = computeRegistrationStats(eventRegs);
+      return {
+        eventId: evt.id,
+        title: evt.title,
+        location: evt.location || '',
+        eventDate: evt.eventDate,
+        quota: evt.quota,
+        status: evt.status,
+        statusLabel: EVENT_STATUS_LABELS[evt.status] || evt.status,
+        ...evtStats,
+      };
+    });
+
+    const ringkasan = {
+      totalKegiatan: filteredEvents.length,
+      ...computeRegistrationStats(filteredRegs),
+    };
+
+    const detailedRegistrations = filteredRegs.map((reg) => {
+      const sch = formatInterviewSchedule(reg.interviewSchedule);
+      return {
+        id: reg.id,
+        volunteerName: reg.volunteer?.name || '-',
+        volunteerEmail: reg.volunteer?.email || '-',
+        volunteerPhone: reg.volunteer?.phone || '-',
+        volunteerSkills: reg.volunteer?.skills || '-',
+        eventId: reg.eventId,
+        eventTitle: reg.event?.title || '-',
+        division: reg.division || 'Umum',
+        appliedAt: reg.appliedAt,
+        status: reg.status,
+        statusLabel: mapRegistrationStatusLabel(reg),
+        interviewScheduleText: sch
+          ? `${sch.date} (${sch.startTime}${sch.endTime ? `-${sch.endTime}` : ''})`
+          : '-',
+        interviewScore: sch?.assessment?.score ?? null,
+        finalDecisionLabel:
+          reg.status === 'ACCEPTED'
+            ? 'Lolos Seleksi Akhir'
+            : reg.status === 'REJECTED'
+              ? 'Tidak Lolos Seleksi Akhir'
+              : '-',
+        announcementPublished: Boolean(reg.announcementPublished),
+      };
+    });
+
+    return res.json({
+      status: 'success',
+      data: {
+        events: allEvents.map((e) => ({ id: e.id, title: e.title, status: e.status })),
+        ringkasan,
+        rekapPerKegiatan,
+        registrations: detailedRegistrations,
+      },
+    });
+  } catch (error) {
+    console.error('Coordinator reports error:', error.message);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Gagal memuat laporan rekapitulasi seleksi',
     });
   }
 });

@@ -1,7 +1,7 @@
 // pages/coordinator/AdminJadwalWawancara.jsx
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Modal } from 'flowbite-react';
+import { Modal, ModalHeader, ModalBody, ModalFooter } from 'flowbite-react';
 import {
   Calendar, Clock, MapPin, Video, CheckCircle2, AlertCircle,
   Plus, Edit, X, Award, Trash2, UserCheck, RotateCcw
@@ -151,11 +151,15 @@ export default function AdminJadwalWawancara() {
     }
   }, [activeTab, fetchInterviews, refreshCounts]);
 
+  function getTodayWibDate() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  }
+
   function openCreateModal(reg = null) {
     setFormErrors({});
     setModalError('');
     const defaultInterviewer = currentUser?.nama || interviewers[0]?.name || 'Koordinator UK-PSM';
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayWibDate();
 
     if (reg) {
       const sch = reg.interviewSchedule;
@@ -688,10 +692,10 @@ export default function AdminJadwalWawancara() {
                                   <button
                                     type="button"
                                     onClick={() => openCreateModal(reg)}
-                                    className="p-2 text-gray-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors text-xs font-semibold inline-flex items-center gap-1"
+                                    className="px-2.5 py-1.5 text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors text-xs font-bold inline-flex items-center gap-1"
                                     title="Ubah Jadwal & Pewawancara"
                                   >
-                                    <Edit size={15} />
+                                    <Edit size={14} />
                                     <span>Ubah</span>
                                   </button>
 
@@ -721,10 +725,10 @@ export default function AdminJadwalWawancara() {
                                     type="button"
                                     disabled={isFinalized}
                                     onClick={() => setDeletingReg(reg)}
-                                    className={`p-2 rounded-lg transition-colors ${
+                                    className={`p-2 rounded-lg border transition-colors ${
                                       isFinalized
-                                        ? 'text-gray-300 cursor-not-allowed'
-                                        : 'text-rose-600 hover:bg-rose-50'
+                                        ? 'bg-gray-50 border-gray-200 text-gray-300 cursor-not-allowed'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
                                     }`}
                                     title={
                                       isFinalized
@@ -732,7 +736,7 @@ export default function AdminJadwalWawancara() {
                                         : 'Hapus Jadwal Wawancara'
                                     }
                                   >
-                                    <Trash2 size={15} />
+                                    <Trash2 size={14} />
                                   </button>
                                 </>
                               ) : (
@@ -762,7 +766,7 @@ export default function AdminJadwalWawancara() {
             onClose={() => !submitting && setScheduleModal({ ...scheduleModal, isOpen: false })}
             size="lg"
           >
-            <Modal.Header>
+            <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
               <div className="flex items-center gap-2">
                 <Calendar size={18} className="text-amber-500" />
                 <span className="font-bold text-gray-900">
@@ -771,8 +775,8 @@ export default function AdminJadwalWawancara() {
                     : 'Penjadwalan Wawancara Kandidat'}
                 </span>
               </div>
-            </Modal.Header>
-            <Modal.Body>
+            </ModalHeader>
+            <ModalBody>
               <div className="space-y-4">
                 {modalError && (
                   <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-semibold">
@@ -791,8 +795,12 @@ export default function AdminJadwalWawancara() {
                     className="w-full form-input text-xs"
                     disabled={scheduleModal.isReschedule}
                   >
-                    <option value="">-- Pilih Kandidat --</option>
-                    {items.map((r) => (
+                    <option value="">
+                      {!scheduleModal.isReschedule && unscheduledCandidates.length === 0
+                        ? '-- Semua kandidat lolos administrasi sudah memiliki jadwal --'
+                        : '-- Pilih Kandidat --'}
+                    </option>
+                    {(scheduleModal.isReschedule ? items : unscheduledCandidates).map((r) => (
                       <option key={r.id} value={String(r.id)}>
                         {r.volunteer?.name || 'Relawan'} - Divisi {r.division || 'Umum'} (
                         {r.event?.title || '-'})
@@ -973,8 +981,8 @@ export default function AdminJadwalWawancara() {
                   />
                 </div>
               </div>
-            </Modal.Body>
-            <Modal.Footer>
+            </ModalBody>
+            <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
               <div className="flex items-center justify-end gap-2 w-full">
                 <button
                   type="button"
@@ -993,7 +1001,7 @@ export default function AdminJadwalWawancara() {
                   {submitting ? 'Menyimpan...' : 'Simpan Jadwal Wawancara'}
                 </button>
               </div>
-            </Modal.Footer>
+            </ModalFooter>
           </Modal>
 
           {/* Modal Perbarui Status Wawancara */}
@@ -1005,13 +1013,13 @@ export default function AdminJadwalWawancara() {
             }
             size="md"
           >
-            <Modal.Header>
+            <ModalHeader className="bg-amber-50/50 border-b border-gray-200">
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={18} className="text-emerald-600" />
                 <span className="font-bold text-gray-900">Perbarui Status Wawancara</span>
               </div>
-            </Modal.Header>
-            <Modal.Body>
+            </ModalHeader>
+            <ModalBody>
               <div className="space-y-4">
                 <p className="text-sm text-gray-600">
                   Pilih status pelaksanaan wawancara untuk{' '}
@@ -1052,8 +1060,8 @@ export default function AdminJadwalWawancara() {
                   />
                 </div>
               </div>
-            </Modal.Body>
-            <Modal.Footer>
+            </ModalBody>
+            <ModalFooter className="bg-gray-50/70 border-t border-gray-200">
               <div className="flex items-center justify-end gap-2 w-full">
                 <button
                   type="button"
@@ -1074,7 +1082,7 @@ export default function AdminJadwalWawancara() {
                   {submitting ? 'Menyimpan...' : 'Simpan Status'}
                 </button>
               </div>
-            </Modal.Footer>
+            </ModalFooter>
           </Modal>
 
           {/* Dialog Konfirmasi Hapus Jadwal */}
